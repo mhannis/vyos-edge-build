@@ -28,8 +28,15 @@ sudo -n diff -u "locks/$role.sha256" "$out/results.sha256"
 sudo -n bash "$repo/ci/check-image.sh" "$role" "$out"
 dest=$work/release
 mkdir "$dest"
-sudo -n cp "$out"/vyos-*.iso "$out"/build/packages/*.deb "$dest/"
-sudo -n cp "$out/results.sha256" "$dest/edge$role.manifest"
+# The build tree is owned by root and mode 0700. Avoid shell globbing there.
+iso=vyos-2026.12.22-0014-rolling-edge$role-r4-amd64.iso
+deb=vyos-lab-edge-${role}_4.0-1_amd64.deb
+stage() {
+  sudo -n install -m 0644 -o "$(id -u)" -g "$(id -g)" "$out/$1" "$dest/$2"
+}
+stage "$iso" "$iso"
+stage "build/packages/$deb" "$deb"
+stage results.sha256 "edge$role.manifest"
 cd "$dest"
 sha256sum *.iso *.deb *.manifest >"edge$role.sha256"
 sha256sum --strict -c "edge$role.sha256"
