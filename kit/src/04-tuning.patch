@@ -1,0 +1,103 @@
+--- a/src/plugins/linux-cp/lcp_ipsec.c
++++ b/src/plugins/linux-cp/lcp_ipsec.c
+@@ -16,6 +16,51 @@
+ 
+ #include <linux-cp/lcp_xfrm.h>
+ #include <time.h>
++#include <vlib/unix/plugin.h>
++#include <mss_clamp/mss_clamp.h>
++
++static u32 xfrm_worker = ~0u;
++static u16 xfrm_mss4;
++static __typeof__ (&mssc_enable_disable) xfrm_clamp;
++
++static clib_error_t *
++xfrm_tuning (vlib_main_t *vm, unformat_input_t *input)
++{
++  u32 mss;
++  while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
++    {
++      if (unformat (input, "outbound-worker %u", &xfrm_worker))
++        {
++          if (xfrm_worker >= vlib_num_workers ())
++            return clib_error_return (0, "invalid outbound worker");
++        }
++      else if (unformat (input, "tcp-mss4 %u", &mss))
++        {
++          if (mss < 536 || mss > 65495)
++            return clib_error_return (0, "invalid TCP MSS");
++          xfrm_clamp = vlib_get_plugin_symbol ("mss_clamp_plugin.so",
++                                               "mssc_enable_disable");
++          if (!xfrm_clamp)
++            return clib_error_return (0, "mss_clamp_plugin.so required");
++          xfrm_mss4 = mss;
++        }
++      else
++        return clib_error_return (0, "unknown XFRM tuning option");
++    }
++  return NULL;
++}
++VLIB_CONFIG_FUNCTION (xfrm_tuning, "linux-xfrm-tuning");
++
++static int
++xfrm_itf_delete (u32 index)
++{
++  if (xfrm_clamp)
++    xfrm_clamp (index, 0, 0, 0xffff, 0xffff);
++  int rv = ipsec_itf_delete (index);
++  if (rv && xfrm_clamp)
++    xfrm_clamp (index, 3, 0, xfrm_mss4, 0xffff);
++  return rv;
++}
+ #include <vnet/ipsec/ipsec_funcs.h>
+ 
+ #define NL_XFRM_DBG(...)  vlib_log_debug (lcp_xfrm_logger, __VA_ARGS__)
+@@ -844,6 +889,16 @@
+       return 0;
+     }
+ 
++  if (rv)
++    return rv;
++  /* Enable the IPv4 RX and TX features at creation, before admin up. */
++  if (xfrm_clamp && xfrm_clamp (*sw_if_index, 3, 0, xfrm_mss4, 0xffff))
++    {
++      NL_XFRM_ERR ("Cannot enable IPv4 MSS clamping");
++      xfrm_itf_delete (*sw_if_index);
++      return -1;
++    }
++
+   NL_XFRM_DBG ("Tunnel instance %x created succesfully.. index: %x", instance,
+ 	       *sw_if_index);
+ 
+@@ -1273,6 +1328,13 @@
+ 		   format_ip_address, &saddr, format_ip_address, &daddr);
+       goto error;
+     }
++  if (dir && IS_ROUTE_MODE_ENABLED && xfrm_worker != ~0u &&
++      ipsec_sa_bind (id, xfrm_worker, true))
++    {
++      NL_XFRM_ERR ("Cannot assign outbound worker");
++      ipsec_sa_unlock (sai);
++      goto error;
++    }
+   vec_add1 (life, lifetime);
+   hash_set (lifetime_by_sa_id, id, life);
+ 
+@@ -1530,7 +1592,7 @@
+   if (nm->interface_type == NL_INTERFACE_TYPE_IPIP)
+     rv = ipip_del_tunnel (sw_if_index);
+   else
+-    rv = ipsec_itf_delete (sw_if_index);
++    rv = xfrm_itf_delete (sw_if_index);
+   if (rv)
+     NL_XFRM_ERR ("Tunnel deletion failure (err: %d)", rv);
+ }
+@@ -1572,7 +1634,7 @@
+   if (nm->interface_type == NL_INTERFACE_TYPE_IPIP)
+     rv = ipip_del_tunnel (sw_if_index);
+   else
+-    rv = ipsec_itf_delete (sw_if_index);
++    rv = xfrm_itf_delete (sw_if_index);
+   if (rv)
+     NL_XFRM_ERR ("Tunnel deletion failure (err: %d)", rv);
+   return;

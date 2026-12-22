@@ -1,0 +1,18 @@
+[Unit]
+Description=Refresh native VPP LAN deny lists
+After=vpp.service
+ConditionPathExists=/run/qatlab/trial.conf
+ConditionPathExists=!/etc/qatlab/disabled
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/systemctl is-active --quiet vpp.service
+ExecStart=/var/lib/native-vpp-r2/lab-feed refresh
+TimeoutStartSec=120
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/config/native-lab/feed /run/qatlab

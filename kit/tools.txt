@@ -1,0 +1,15 @@
+binutils 2.42-4ubuntu2.12
+coreutils 9.4-3ubuntu6.3
+dpkg 1.22.6ubuntu6.7
+gcc 4:13.2.0-7ubuntu1
+gcc-13 13.3.0-6ubuntu2~24.04.2
+git 1:2.43.0-1ubuntu7.5
+gzip 1.12-1ubuntu3.2
+libc6-dev 2.39-0ubuntu8.13
+libisoburn1t64 1:1.5.6-1.1ubuntu3
+make 4.3-4.1build2
+python3 3.12.3-0ubuntu2.1
+qemu-system-x86 1:8.2.2+ds-0ubuntu1.18
+squashfs-tools 1:4.6.1-1build1
+tar 1.35+dfsg-3ubuntu0.5
+xorriso 1:1.5.6-1.1ubuntu3

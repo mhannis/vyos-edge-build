@@ -1,0 +1,5 @@
+89027c45a800bdba40602b56b6b311bfd798b3b37de312e4bb2893921d434112  build/packages/vyos-lab-edge-680_4.0-1_amd64.deb
+b981a9eb6d7e738737b0b07937e3be3fccb83263922a8b88a442b4dd786aa21a  build/linux_nl_plugin.so
+4a96ea628bdba410b61f5bca883dfecb03d3ff15292e49973aa94d3645200275  build/lab-feed
+a1c4746fdc71f395ce3e3df6ff9b7e484bff44c9c269609edb84854f27e3c8fc  verified/live/filesystem.squashfs
+a68555841b7563242399cb29b53b02105259dee29e30666837ece4aefb5732de  vyos-2026.12.22-0014-rolling-edge680-r4-amd64.iso

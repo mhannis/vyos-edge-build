@@ -1,0 +1,55 @@
+--- a/src/plugins/linux-cp/lcp_ipsec.c
++++ b/src/plugins/linux-cp/lcp_ipsec.c
+@@ -15,6 +15,7 @@
+  */
+ 
+ #include <linux-cp/lcp_xfrm.h>
++#include <time.h>
+ 
+ #define NL_XFRM_DBG(...)  vlib_log_debug (lcp_xfrm_logger, __VA_ARGS__)
+ #define NL_XFRM_INFO(...) vlib_log_notice (lcp_xfrm_logger, __VA_ARGS__)
+@@ -146,6 +147,8 @@
+ 
+ typedef struct sa_counter_sync
+ {
++  u64 add_time;
++  u64 use_time;
+   u64 last_synced_bytes;
+   u64 last_synced_packets;
+   u8 expired;
+@@ -1072,6 +1075,16 @@
+   lifetime.sa_in_tunnel = 0;
+   lifetime.tun_sw_if_idx = ~0;
+   clib_memset (&lifetime.sync, 0, sizeof (lifetime.sync));
++  /* NEWAE replaces the whole current lifetime in Linux, including clocks.
++   * Keep the original installation epoch, including on a netlink dump. */
++  unsigned long long bytes, packets, added, used;
++  if (xfrmnl_sa_get_curlifetime (sa, &bytes, &packets, &added, &used) == 0)
++    {
++      lifetime.sync.add_time = added;
++      lifetime.sync.use_time = used;
++    }
++  if (!lifetime.sync.add_time)
++    NL_XFRM_WARN ("No installation epoch, skipping counter export for SA %x", id);
+ 
+   proto =
+     (50 == xfrmnl_sa_get_proto (sa)) ? IPSEC_PROTOCOL_ESP : IPSEC_PROTOCOL_AH;
+@@ -1820,6 +1833,18 @@
+   newae_req.nla.nla_len = NLA_HDRLEN + sizeof (struct xfrm_lifetime_cur);
+   newae_req.nla.nla_type = XFRMA_LTIME_VAL;
+ 
++  /* Never synthesize a fresh installation time or clear a valid one. */
++  if (!life->sync.add_time)
++    return 0;
++  if (total_packets && !life->sync.use_time)
++    {
++      time_t now = time (NULL);
++      if (now == (time_t) -1 || (u64) now < life->sync.add_time)
++        return 0;
++      life->sync.use_time = (u64) now;
++    }
++  newae_req.ltime.add_time = life->sync.add_time;
++  newae_req.ltime.use_time = life->sync.use_time;
+   newae_req.ltime.bytes = total_bytes;
+   newae_req.ltime.packets = total_packets;
+ 

@@ -1,0 +1,165 @@
+--- a/src/plugins/linux-cp/CMakeLists.txt
++++ b/src/plugins/linux-cp/CMakeLists.txt
+@@ -76,6 +76,7 @@
+   lcp_nl.c
+   lcp_ipsec.c
+   lcp_xfrm_nl.c
++  lcp_qat.c
+ 
+   API_FILES
+   lcp_nl.api
+--- a/src/plugins/linux-cp/lcp_nl.c
++++ b/src/plugins/linux-cp/lcp_nl.c
+@@ -1130,7 +1130,7 @@
+ 
+ #include <vpp/app/version.h>
+ VLIB_PLUGIN_REGISTER () = {
+-  .version = VPP_BUILD_VER,
++  .version = "25.10.0-lab-xfrm-r2",
+   .description = "linux Control Plane - Netlink listener",
+   .default_disabled = 1,
+ };
+--- /dev/null
++++ b/src/plugins/linux-cp/lcp_qat.c
+@@ -0,0 +1,141 @@
++/* SPDX-License-Identifier: Apache-2.0
++ * Opt-in Linux QAT bootstrap for dedicated lab PFs. Runs before DPDK EAL.
++ * The Intel PF driver and firmware are started by systemd.
++ */
++#include <vlib/vlib.h>
++#include <stdio.h>
++#include <fcntl.h>
++#include <unistd.h>
++#include <errno.h>
++#include <stdlib.h>
++
++#define PCI_ROOT "/sys/bus/pci/"
++#define PCI_DEV PCI_ROOT "devices/"
++
++static int
++attr_number (int dir, const char *attr)
++{
++  char buf[32];
++  int fd = openat (dir, attr, O_RDONLY | O_CLOEXEC);
++  if (fd < 0)
++    return -1;
++  ssize_t n = read (fd, buf, sizeof buf - 1);
++  close (fd);
++  if (n <= 0)
++    return -1;
++  buf[n] = 0;
++  int hex = n >= 3 && buf[0] == '0' && buf[1] == 'x';
++  int pos = hex ? 2 : 0, v = 0;
++  if (buf[n-1] == '\n')
++    n--;
++  if (n <= pos)
++    return -1;
++  for (; pos < n; pos++)
++    {
++      int c = buf[pos];
++      if (c >= '0' && c <= '9')
++        c -= '0';
++      else if (hex && c >= 'a' && c <= 'f')
++        c -= 'a' - 10;
++      else
++        return -1;
++      v = v * (hex ? 16 : 10) + c;
++      if (v > 65535)
++        return -1;
++    }
++  return v;
++}
++
++static int
++set_attr (int dir, const char *attr, const char *value)
++{
++  int fd = openat (dir, attr, O_WRONLY | O_CLOEXEC);
++  if (fd < 0)
++    return -1;
++  ssize_t len = strlen (value);
++  ssize_t n = write (fd, value, len);
++  close (fd);
++  return n == len ? 0 : -1;
++}
++
++static int
++link_is (int dir, const char *name, const char *expected)
++{
++  char buf[512];
++  ssize_t n = readlinkat (dir, name, buf, sizeof buf - 1);
++  if (n < 0)
++    return errno == ENOENT ? 0 : -1;
++  buf[n] = 0;
++  char *base = strrchr (buf, '/');
++  return base && !strcmp (base + 1, expected) ? 1 : -1;
++}
++
++static clib_error_t *
++qat_boot (vlib_main_t *vm, unformat_input_t *input)
++{
++  unsigned bus, count;
++  int pfd, vfd[8], i;
++  char bdf[8][32], path[128], link[32];
++  clib_error_t *err = NULL;
++  if (unformat_check_input (input) == UNFORMAT_END_OF_INPUT)
++    return NULL;
++  if (!unformat (input, "bus %x devices %u", &bus, &count) ||
++      unformat_check_input (input) != UNFORMAT_END_OF_INPUT ||
++      bus > 255 || !count || count > 8)
++    return clib_error_return (0, "expected bus HEX devices 1..8");
++  snprintf (path, sizeof path, PCI_DEV "0000:%02x:00.0", bus);
++  pfd = open (path, O_DIRECTORY | O_CLOEXEC);
++  if (pfd < 0)
++    return clib_error_return (0, "QAT PF missing");
++  for (i = 0; i < 8; i++)
++    vfd[i] = -1;
++#define FAIL_QAT(msg) do { err = clib_error_return (0, "QAT " msg); goto done; } while (0)
++  int id = attr_number (pfd, "device");
++  if (attr_number (pfd, "vendor") != 0x8086 ||
++      (id != 0x37c8 && id != 0x19e2) ||
++      attr_number (pfd, "sriov_totalvfs") != 16 ||
++      attr_number (pfd, "sriov_drivers_autoprobe") != 1)
++    FAIL_QAT ("unexpected PF or SR-IOV configuration");
++  if (attr_number (pfd, "sriov_numvfs") == 0)
++    {
++      if (set_attr (pfd, "sriov_drivers_autoprobe", "0\n"))
++        FAIL_QAT ("could not suspend automatic probing");
++      int failed = set_attr (pfd, "sriov_numvfs", "16\n");
++      if (set_attr (pfd, "sriov_drivers_autoprobe", "1\n"))
++        FAIL_QAT ("could not restore automatic probing");
++      if (failed)
++        FAIL_QAT ("VF creation failed");
++    }
++  if (attr_number (pfd, "sriov_numvfs") != 16)
++    FAIL_QAT ("unexpected VF count");
++  /* Validate the entire selection before binding. Never detach a driver. */
++  for (i = 0; i < count; i++)
++    {
++      snprintf (link, sizeof link, "virtfn%d", i);
++      snprintf (bdf[i], sizeof bdf[i], "0000:%02x:01.%d", bus, i);
++      if (link_is (pfd, link, bdf[i]) != 1)
++        FAIL_QAT ("VF mapping mismatch");
++      vfd[i] = openat (pfd, link, O_DIRECTORY | O_CLOEXEC);
++      if (vfd[i] < 0 || attr_number (vfd[i], "vendor") != 0x8086 ||
++          attr_number (vfd[i], "device") != id + 1 ||
++          link_is (vfd[i], "driver", "uio_pci_generic") < 0)
++        FAIL_QAT ("unexpected VF or driver");
++    }
++  for (i = 0; i < count; i++)
++    {
++      if (link_is (vfd[i], "driver", "uio_pci_generic") == 0 &&
++          (set_attr (vfd[i], "driver_override", "uio_pci_generic\n") ||
++           set_attr (AT_FDCWD, PCI_ROOT "drivers_probe", bdf[i])))
++        FAIL_QAT ("VF probe failed");
++      if (link_is (vfd[i], "driver", "uio_pci_generic") != 1)
++        FAIL_QAT ("VF not bound");
++    }
++done:
++  for (i = 0; i < count; i++)
++    if (vfd[i] >= 0)
++      close (vfd[i]);
++  close (pfd);
++  return err;
++#undef FAIL_QAT
++}
++VLIB_EARLY_CONFIG_FUNCTION (qat_boot, "qat-sriov");

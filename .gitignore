@@ -1,0 +1,16 @@
+*.iso
+*.deb
+*.tar
+*.tgz
+*.tar.gz
+*.so
+*.key
+*.pem
+*.env
+.env*
+config.boot*
+identity
+*.xml.bak
+__pycache__/
+work/
+output/

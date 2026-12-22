@@ -1,0 +1,10 @@
+[Unit]
+Description=Check isolated lab deny feed and VPP bindings
+
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=5min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
