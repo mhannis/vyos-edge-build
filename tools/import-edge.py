@@ -9,7 +9,7 @@ parser.add_argument('--write',action='store_true',help='Update only listed snaps
 args=parser.parse_args()
 def git(*cmd):
     return subprocess.check_output(['git','-C',str(args.source),*cmd])
-rev=git('rev-parse','HEAD').decode().strip()
+rev=git('log','-1','--format=%H','HEAD','--','edge').decode().strip()
 pins=repo/'locks'/'sources'
 manifest=repo/'kit'/'inputs.sha256'
 old=pins.read_text()
