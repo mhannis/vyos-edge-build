@@ -1,6 +1,6 @@
 # VyOS on Edge 680 and Edge 3400
 
-Source snapshot of the R5 lab builds for the Edge 680 (Intel X553 and C3xxx QAT) and Edge 3400 (ConnectX-4 Lx and C62x QAT). Independent downstream work. These are experimental settings for prepared lab routers. There is no official endorsement, hardware qualification or automatic deployment.
+Source snapshot of the R6 lab builds for the Edge 680 (Intel X553 and C3xxx QAT) and Edge 3400 (ConnectX-4 Lx and C62x QAT). Independent downstream work. These are experimental settings for prepared lab routers. There is no official endorsement, hardware qualification or automatic deployment.
 
 | Source | Function |
 |---|---|
@@ -9,7 +9,7 @@ Source snapshot of the R5 lab builds for the Edge 680 (Intel X553 and C3xxx QAT)
 | [Qualification](https://github.com/mhannis/vyos-lab) | Isolated VPP, KVM and XFRM tests |
 | [Upstream plan](UPSTREAM.md) | Mapping from experimental changes to maintainable patches, starting with [PR 74](https://github.com/vyos/vyos-vpp-patches/pull/74) |
 
-The source is shared separately from the private build and binary archive. The two [workflow examples](workflow-examples) are disabled here. They show how the private build runs one job per target, verifies the model-specific package and hash manifests, then publishes the pair together. The R5 image is a remix of a signed official base. The result is unsigned. No ISO, firmware, vendor archive or lab inventory is hosted in this repository.
+The source is shared separately from the private build and binary archive. The two [workflow examples](workflow-examples) are disabled here. They show how the private build runs one job per target, verifies the model-specific package and hash manifests, then publishes the pair together. The R6 image is a remix of a signed official base. The result is unsigned. No ISO, firmware, vendor archive or lab inventory is hosted in this repository.
 
 ## What is required
 
@@ -35,10 +35,16 @@ Existing router identity, role, routing policy and feed snapshots stay outside t
 
 OpenAI Codex assisted with the code, tests and documentation. Upstream licenses and attribution remain applicable. The patches modify the [VyOS VPP patch queue](https://github.com/vyos/vyos-vpp-patches) and the underlying [FD.io VPP](https://github.com/FDio/vpp) source.
 
-## R5 operational checks
+## R6 operational checks
 
 - Run `sudo vppctl show edge ipsec punts` before and after load. Compare IPv4 and IPv6 zero-SPI UDP deltas with the two unknown-tunnel deltas and `show punt stats`. The VPP 25.10 tunnel-input node includes non-ESP markers in its aggregate miss count. A marker alone does not authenticate IKE. Preserve the raw counter, check unexplained deltas and verify delivery independently.
 - The image patches the two pinned VyOS commands at assembly. In the prepared LABLAN input-only profile the existing ACL command invokes the compiled Go client in the same apply operation. An initially empty binding gets a temporary dual-stack deny guard. The client validates the base, verifies new pages and switches the full input list together. An invalid feed with no accepted snapshot leaves the guard attached and reports an error. The timer refreshes every five minutes. Check with `sudo /var/lib/native-vpp-r2/lab-feed check` and inspect `/run/qatlab/ipfeed-state.json`. This does not cover traffic before ACL configuration starts, explicit interface removal, other tag layouts or independent API writers.
 - Stop services writing to the configuration tree, including the management database, before adding an image. R5 ordinary unencrypted image adds use numeric IDs, physical symlinks, hard links, ACLs and extended attributes with a dry checksum comparison. A live database marker or a nonempty destination aborts the copy. An older running image still uses its own installer. For a first upgrade from R4, use the verified R5 installer from the matching extracted root on the pinned base or independently reconcile the staged metadata before reboot. Check application data, services and boot selection before resuming testing.
 
-The source archive and compiler retain their R4 input names because the base dependencies are unchanged. ISO output and package versions are R5 and 5.0-1. OpenAI Codex assisted with these changes and tests.
+The source archive and compiler retain their R4 input names because the base dependencies are unchanged. ISO output and package versions are R6 and 6.0-1. OpenAI Codex assisted with these changes and tests.
+
+## R6 receive and rekey changes
+
+The 3400 package includes [wan.cli](kit/src/3400/wan.cli) in `/usr/share/native-vpp-lab/`. Apply this one native VyOS configuration command in configuration mode on the matching eth5 WAN, commit and save. The image leaves existing routing configuration under operator control. The three 8,192-descriptor RX queues need 21,504 more entries than the previous three 1,024-descriptor rings. Check hugepage and buffer headroom before applying. Verify the effective settings using `sudo vppctl show hardware-interfaces eth5`. A live VPP restart may require re-establishing IPsec. Schedule downtime.
+
+[Patch 06](kit/src/06-inbound.patch) reconstructs the input list from tracked SAs for the same request ID, interface, protocol and reversed outer endpoints. It excludes expired and retiring SAs, preserves the policy-selected outbound association and enforces the four-input VPP limit. IPIP and policy mode keep their previous handling. [The build test](kit/test-inputs.c) exercises the patched function with synthetic overlapping inputs, missing protection, unrelated SAs and the capacity limit. Use [hardware checks](https://github.com/mhannis/vyos-lab) to validate actual kernel notifications and delivery.

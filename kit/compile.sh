@@ -20,12 +20,17 @@ s=$w/fd/src
 p=$s/plugins/linux-cp
 export PYTHONPATH="$d/lib/python3/dist-packages"
 cd build
+sed -n '/^lcp_xfrm_bind_inputs (u32 sw_if_index, ipsec_sa_t \*out, u32 reqid,$/,/^}/p' "$p/lcp_ipsec.c" >bind-function
+test -s bind-function
+{ echo 'static int'; cat bind-function; } > bind-inputs.inc
+gcc -Wall -Werror -I. "$kit/test-inputs.c" -o test-inputs
+./test-inputs
 for kind in C JSON;do
   ext=h; if test "$kind" = JSON;then ext=json;fi
   python3 "$s/tools/vppapigen/vppapigen" --includedir "$s" --outputdir linux-cp --input "$p/lcp_nl.api" --output "linux-cp/lcp_nl.api.$ext" "$kind"
 done
-sed -i 's/25.10.0-lab-xfrm-r2/25.10.0-81-edge-r5/' "$p/lcp_nl.c"
-grep -q '25.10.0-81-edge-r5' "$p/lcp_nl.c"
+sed -i 's/25.10.0-lab-xfrm-r2/25.10.0-81-edge-r6/' "$p/lcp_nl.c"
+grep -q '25.10.0-81-edge-r6' "$p/lcp_nl.c"
 cp "$kit/src/punt_cli.c" "$p/lcp_punt_cli.c"
 for name in lcp_nl_api lcp_router lcp_nl lcp_ipsec lcp_xfrm_nl lcp_qat lcp_punt_cli;do
   gcc -c -o "$name.o" -O2 -fPIC -fno-strict-aliasing -fstack-protector-strong -D_FORTIFY_SOURCE=2 -march=x86-64-v2 -mtune=generic -D_GNU_SOURCE -Werror=implicit-function-declaration -ffile-prefix-map="$w"=/build -I. -I"$s/plugins" -I"$s" -I"$d/include" -I"$d/include/libnl3" "$p/$name.c"

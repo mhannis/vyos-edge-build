@@ -1,4 +1,4 @@
-# R5 build kit
+# R6 build kit
 
 Use the repository [build guide](../README.md) and `ci/build.sh` to extract the locked dependencies, select the pinned toolchain and compare both role-specific [manifests](../locks). Work in a dedicated Ubuntu 24.04 amd64 build environment with rsync. The signed nightly provides the kernel and base packages. Custom images are unsigned. Changes in the two VyOS CLI entry points are pinned and applied during image assembly. Installing the Debian package alone does not install these changes.
 

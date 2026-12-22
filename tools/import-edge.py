@@ -15,7 +15,7 @@ manifest=repo/'kit'/'inputs.sha256'
 old=pins.read_text()
 previous=old.splitlines()[0].split()[2]
 assert re.fullmatch('[0-9a-f]{40}',rev) and re.fullmatch('[0-9a-f]{40}',previous)
-approved={'acl.patch','installer.patch','bind.go','go.mod','go.sum','list.go','list_test.go','main.go','vpp.go','qatlab-ipfeed.service','qatlab-ipfeed.timer'}
+approved={'3400/wan.cli','acl.patch','installer.patch','bind.go','go.mod','go.sum','list.go','list_test.go','main.go','vpp.go','qatlab-ipfeed.service','qatlab-ipfeed.timer'}
 approved.update(f'{model}/{filename}' for model in ['3400','680'] for filename in ['devices.conf','mss.conf','profile','99-feed-boot.conf','99-native-lab.conf'])
 tracked=git('ls-tree','--name-only','-r',rev+':edge').decode().splitlines()
 if set(tracked)!=approved:

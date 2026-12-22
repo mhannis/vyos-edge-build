@@ -38,7 +38,7 @@ vp=$!
 trap 'kill "$vp" 2>/dev/null || true' EXIT
 for i in {1..25};do
  if test -S "$r/run/vpp/cli.sock";then
-   chroot "$r" /usr/bin/vppctl show plugins|grep '25.10.0-81-edge-r5'
+   chroot "$r" /usr/bin/vppctl show plugins|grep '25.10.0-81-edge-r6'
    chroot "$r" /usr/bin/vppctl show edge ipsec punts |grep -q "unknown-tunnel4 0"
    chroot "$r" /usr/bin/vppctl show threads|grep -c vpp_wk
    exit 0

@@ -29,8 +29,8 @@ sudo -n bash "$repo/ci/check-image.sh" "$role" "$out"
 dest=$work/release
 mkdir "$dest"
 # The build tree is owned by root and mode 0700. Avoid shell globbing there.
-iso=vyos-2026.12.22-0014-rolling-edge$role-r5-amd64.iso
-deb=vyos-lab-edge-${role}_5.0-1_amd64.deb
+iso=vyos-2026.12.22-0014-rolling-edge$role-r6-amd64.iso
+deb=vyos-lab-edge-${role}_6.0-1_amd64.deb
 stage() {
   sudo -n install -m 0644 -o "$(id -u)" -g "$(id -g)" "$out/$1" "$dest/$2"
 }

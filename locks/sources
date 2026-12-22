@@ -1,4 +1,4 @@
-integration mhannis/vyos-1x 6f13120104b945f1a3434c3be9244e3ca2a5150f
-tests mhannis/vyos-lab c041f1803251813709458d7ee50d90fe8a8a39eb
+integration mhannis/vyos-1x 632a9a025324ac55029246739c68f862f477495f
+tests mhannis/vyos-lab 4ffabc452e9cba5902cdebcada3d18499e33dc5b
 queue vyos/vyos-vpp-patches a55bba33fc4091938fd96b162b2aa1ef5ad37e90
 base vyos/vyos-nightly-build 2026.12.22-0014-rolling

@@ -1,0 +1,1 @@
+set vpp settings interface eth5 num-rx-desc 8192

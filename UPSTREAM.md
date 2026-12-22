@@ -9,6 +9,7 @@ The hardware under test is the Edge 680 with Intel X553 and C3xxx QAT, and the E
 | 03 worker inheritance | VPP patch queue | Test renewal independently of automatic initial placement, with and without existing worker assignment. |
 | 04 worker placement and IPv4 MSS | VPP patch queue and [vyos-1x](https://github.com/vyos/vyos-1x) | Separate placement from MSS. Make both optional with validation, config export and runtime tests. |
 | 05 QAT initialization | VPP patch queue and vyos-1x | Propose explicit VF ownership, lifecycle, safe defaults and device support checks. Model-specific PCI addresses and UIO binding must not become global defaults. |
+| 06 inbound association replacement | VPP patch queue | Exercise policy recreation with overlapping inbound SAs and simultaneous lifetime edits. Expand coverage for other tunnel configurations. |
 | Native Go IP filtering | vyos-1x and possibly a separate package | Generalize guarded first binding and same-policy updates to explicit configuration. Test removals and unrelated writers. Cover base policy and both address families during updates. |
 | Image configuration copy | vyos-1x image installer | Qualify numeric ownership and metadata checks with general workloads, encrypted storage and rollback. |
 | Punt accounting | FD.io VPP and VyOS monitoring | Split the aggregate node statistic at source after upstream review. R5 exposes existing per-reason counters separately. |
