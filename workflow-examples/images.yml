@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 env:
   GH_REPO: ${{ github.repository }}
-  TAG: edge-r4-${{ github.run_id }}
+  TAG: edge-r5-${{ github.run_id }}
 jobs:
   prepare:
     if: github.event.repository.private && github.ref == 'refs/heads/main'
@@ -28,7 +28,7 @@ jobs:
           if gh release view "$TAG" --json isDraft --jq .isDraft >draft 2>/dev/null; then
             grep -qx true draft
           else
-            gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "Edge R4 · 680 and 3400 · run $GITHUB_RUN_NUMBER" --notes "Private unsigned lab images based on signed VyOS 2026.12.22-0014. Prepared routers only. Verify the per-model checksums. Source $GITHUB_SHA. No deployment. https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
+            gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "Edge R5 · 680 and 3400 · run $GITHUB_RUN_NUMBER" --notes "Private unsigned lab images based on signed VyOS 2026.12.22-0014. Prepared routers only. Verify the per-model checksums. Source $GITHUB_SHA. No deployment. https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
           fi
   build:
     needs: prepare
@@ -47,7 +47,7 @@ jobs:
       - name: Install image tools
         run: |
           sudo apt-get -qq update
-          sudo apt-get -y --no-install-recommends install minisign xorriso squashfs-tools build-essential xz-utils
+          sudo apt-get -y --no-install-recommends install minisign xorriso squashfs-tools build-essential xz-utils rsync
           df -h .
           gcc --version
           dpkg-query -W gcc-13 xorriso squashfs-tools
@@ -83,8 +83,8 @@ jobs:
           assert r["isDraft"] and r["targetCommitish"] == os.environ["GITHUB_SHA"]
           expected = {name for role in ("680","3400") for name in (
               f"edge{role}.manifest", f"edge{role}.sha256",
-              f"vyos-lab-edge-{role}_4.0-1_amd64.deb",
-              f"vyos-2026.12.22-0014-rolling-edge{role}-r4-amd64.iso")}
+              f"vyos-lab-edge-{role}_5.0-1_amd64.deb",
+              f"vyos-2026.12.22-0014-rolling-edge{role}-r5-amd64.iso")}
           assert {a["name"] for a in r["assets"] if a["size"] > 0 and a["state"] == "uploaded"} == expected
           PY
           gh release edit "$TAG" --draft=false --prerelease --latest=false

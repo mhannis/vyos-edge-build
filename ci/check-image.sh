@@ -7,7 +7,7 @@ case "$role" in
   3400) module=qat_c62x; worker=2; ports=3; lan=eth6; other=680;;
   *) exit 2;;
 esac
-version=2026.12.22-0014-rolling-edge$role-r4
+version=2026.12.22-0014-rolling-edge$role-r5
 grep -qF "$version" root/opt/vyatta/etc/version
 grep -qF "$version" verified/version.json
 grep -qF "vyos-lab-edge-$role" verified/live/filesystem.packages
@@ -28,3 +28,6 @@ grep -qF 'set ipsec async mode on' "$p"
 cmp build/linux_nl_plugin.so "$d/linux_nl_plugin.so"
 cmp build/lab-feed "$d/lab-feed"
 echo "Edge $role package, profiles, feed timer and plugin match"
+(cd root && sha256sum --strict -c usr/share/native-vpp-lab/integration.sha256)
+grep -q "copy_upgrade_config(DIR_CONFIG" root/usr/libexec/vyos/op_mode/image_installer.py
+grep -q "lab-feed', 'bind'" root/usr/libexec/vyos/conf_mode/vpp_acl.py

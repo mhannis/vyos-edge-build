@@ -57,3 +57,25 @@ func TestOwnership(t *testing.T) {
 		t.Fatal("base ACL")
 	}
 }
+
+func TestExactGuard(t *testing.T) {
+	p := guardRules()
+	if !isGuard(p) || len(p.R) != 2 || p.R[0].DstPrefix.String() != "0.0.0.0/0" || p.R[1].DstPrefix.String() != "::/0" {
+		t.Fatal("dual stack guard")
+	}
+	p.R[1].IsPermit = 1
+	if isGuard(p) {
+		t.Fatal("permit accepted as guard")
+	}
+	p = guardRules()
+	p.Tag = "other"
+	if isGuard(p) {
+		t.Fatal("foreign guard")
+	}
+	c := client{}
+	for _, v := range [][2]string{{"eth0", "0"}, {"eth5", "-1"}, {"eth5", "4294967295"}} {
+		if c.bind("eth5", v[0], v[1]) != unsafe {
+			t.Fatal("invalid binding")
+		}
+	}
+}

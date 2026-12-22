@@ -12,12 +12,16 @@ import (
 	"time"
 )
 
-func lock(path string) (*os.File, error) {
+func lock(path string, wait bool) (*os.File, error) {
 	f, e := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if e != nil {
 		return nil, e
 	}
-	if e = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
+	flags := syscall.LOCK_EX
+	if !wait {
+		flags |= syscall.LOCK_NB
+	}
+	if e = syscall.Flock(int(f.Fd()), flags); e != nil {
 		f.Close()
 		return nil, e
 	}
@@ -59,15 +63,11 @@ func refresh(mode string) error {
 		return e
 	}
 	for _, n := range []string{"refresh.lock", "filter.lock"} {
-		f, e := lock(run + n)
+		f, e := lock(run+n, mode == "bind")
 		if e != nil {
 			return e
 		}
 		defer f.Close()
-	}
-	old, l, source, e := choose()
-	if e != nil {
-		return e
 	}
 	conn, e := govpp.Connect("/run/vpp/api.sock")
 	if e != nil {
@@ -83,12 +83,21 @@ func refresh(mode string) error {
 	if e = c.setup(lan); e != nil {
 		return fmt.Errorf("API compatibility: %w", e)
 	}
+	if mode == "bind" {
+		if e = c.bind(lan, os.Args[2], os.Args[3]); e != nil {
+			return fmt.Errorf("initial ACL: %w", e)
+		}
+	}
+	old, l, source, e := choose()
+	if e != nil {
+		return e
+	}
 	before, e := c.current()
 	if e != nil {
 		return fmt.Errorf("LAN chain: %w", e)
 	}
 	same := slices.Equal(l.nets, before.nets)
-	if mode == "refresh" {
+	if mode != "check" {
 		e = c.apply(before, l, func() error {
 			if source != "new" {
 				return nil
@@ -107,7 +116,7 @@ func refresh(mode string) error {
 	now := time.Now().Unix()
 	data, _ := json.Marshal(map[string]any{"mode": mode, "source": source, "age": now - l.stamp, "stale": now-l.stamp > stale, "epoch": now,
 		"acl": map[string]any{"pages": (len(l.nets) + batch - 1) / batch, "count": len(l.nets), "digest": l.digest, "unchanged": same, "base": before.base.ACLIndex}, "before_pages": len(before.ids) - 1})
-	if mode == "refresh" {
+	if mode != "check" {
 		if e = write(run+"ipfeed-state.json", data); e != nil {
 			return e
 		}
@@ -119,8 +128,8 @@ func refresh(mode string) error {
 	return nil
 }
 func main() {
-	if len(os.Args) != 2 || os.Args[1] != "check" && os.Args[1] != "refresh" {
-		fmt.Fprintln(os.Stderr, "expected check or refresh")
+	if !(len(os.Args) == 2 && (os.Args[1] == "check" || os.Args[1] == "refresh") || len(os.Args) == 4 && os.Args[1] == "bind") {
+		fmt.Fprintln(os.Stderr, "expected check, refresh or bind LAN BASE_INDEX")
 		os.Exit(2)
 	}
 	if e := refresh(os.Args[1]); e != nil {

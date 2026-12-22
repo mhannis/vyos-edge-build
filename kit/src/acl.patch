@@ -1,0 +1,46 @@
+--- a/usr/libexec/vyos/conf_mode/vpp_acl.py
++++ b/usr/libexec/vyos/conf_mode/vpp_acl.py
+@@ -337,6 +337,13 @@
+     pass
+ 
+ 
++def edge_feed_interface(iface, cfg):
++    tags = cfg.get('input', {}).get('acl_tag', {}).values()
++    return (iface in ('eth5', 'eth6') and
++            [v['tag_name'] for v in tags] == ['LABLAN'] and
++            not cfg.get('output', {}).get('acl_tag'))
++
++
+ def apply(config):
+     if 'remove_vpp' in config:
+         return None
+@@ -350,6 +357,10 @@
+ 
+             # Delete ACL interfaces
+             for interface in config.get('changed_ip_ifaces'):
++                current = config.get('ip', {}).get('interface', {}).get(interface, {})
++                previous = remove_config_ip.get('interface', {}).get(interface, {})
++                if edge_feed_interface(interface, current) and edge_feed_interface(interface, previous):
++                    continue
+                 acl.delete_acl_interface(vpp_iface_name_transform(interface))
+ 
+             # Delete ACLs
+@@ -390,7 +401,17 @@
+             v['tag_name']
+             for v in iface_config.get('output', {}).get('acl_tag', {}).values()
+         ]
+-        acl.add_acl_interface(vpp_iface_name_transform(iface), input_tags, output_tags)
++        if edge_feed_interface(iface, iface_config):
++            # One attachment owns the entire managed input chain, including on boot.
++            from subprocess import run, SubprocessError
++            try:
++                run(['/var/lib/native-vpp-r2/lab-feed', 'bind',
++                     vpp_iface_name_transform(iface), str(acl.get_acl_index_by_tag('LABLAN'))],
++                    check=True, stdout=-1, timeout=60)
++            except (OSError, SubprocessError) as error:
++                raise ConfigError('Managed LAN ACL binding failed') from error
++        else:
++            acl.add_acl_interface(vpp_iface_name_transform(iface), input_tags, output_tags)
+ 
+     # Add or replace ACL mac
+     config_mac = config.get('mac', {})

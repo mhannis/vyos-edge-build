@@ -1,0 +1,41 @@
+--- a/usr/libexec/vyos/op_mode/image_installer.py
++++ b/usr/libexec/vyos/op_mode/image_installer.py
+@@ -368,6 +368,24 @@
+ 
+     disk.partition_umount(image_drive)
+ 
++def copy_upgrade_config(source: str, target: str) -> None:
++    """Keep numeric ownership and directory metadata on an ordinary image add."""
++    from subprocess import run
++    src, dst = Path(source), Path(target)
++    if not src.is_dir() or not dst.is_dir() or dst.is_symlink() or any(dst.iterdir()):
++        raise RuntimeError('Expected a new configuration directory')
++    if (src / 'vymgr-lab/db/postmaster.pid').exists():
++        raise RuntimeError('Stop the management database before adding an image')
++    # Physical copies only. Never dereference a configuration symlink.
++    args = ['/usr/bin/rsync', '-aHAX', '--numeric-ids', '--no-devices',
++            '--no-specials', '--', str(src) + '/', str(dst) + '/']
++    run(args, check=True)
++    verify = args[:1] + ['--dry-run', '--checksum', '--itemize-changes',
++                         '--delete'] + args[1:]
++    if run(verify, check=True, stdout=-1).stdout:
++        raise RuntimeError('Configuration changed while staging image')
++
++
+ def copy_preserve_owner(src: str, dst: str, *, follow_symlinks=True):
+     if not Path(src).is_file():
+         return
+@@ -1311,12 +1329,10 @@
+                 Path('/opt/vyatta/etc/config/first_boot').unlink()
+             else:
+                 print('Copying configuration directory')
+-                # copytree preserves perms but not ownership:
+                 Path(target_config_dir).mkdir(parents=True)
+                 chown(target_config_dir, group='vyattacfg')
+                 chmod_2775(target_config_dir)
+-                copytree(f'{DIR_CONFIG}/', target_config_dir, symlinks=True,
+-                        copy_function=copy_preserve_owner, dirs_exist_ok=True)
++                copy_upgrade_config(DIR_CONFIG, target_config_dir)
+ 
+                 # Record information from which image we upgraded to the new one.
+                 # This can be used for a future automatic rollback into the old image.

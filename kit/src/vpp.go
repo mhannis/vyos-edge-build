@@ -85,7 +85,7 @@ func (c *client) ids() ([]uint32, error) {
 	if e != nil {
 		return nil, e
 	}
-	if done || r.SwIfIndex != c.port || len(r.Acls) < 1 || len(r.Acls) > 90 || int(r.NInput) != len(r.Acls) {
+	if done || r.SwIfIndex != c.port || len(r.Acls) > 90 || int(r.NInput) != len(r.Acls) {
 		return nil, unsafe
 	}
 	done, e = q.ReceiveReply(&other)
@@ -147,6 +147,9 @@ func (c *client) current() (*chain, error) {
 	if e != nil {
 		return nil, e
 	}
+	if len(ids) == 0 {
+		return nil, unsafe
+	}
 	b, e := c.get(ids[len(ids)-1])
 	if e != nil {
 		return nil, e
@@ -159,6 +162,9 @@ func (c *client) current() (*chain, error) {
 		p, e := c.get(id)
 		if e != nil {
 			return nil, e
+		}
+		if len(ids) == 2 && isGuard(p) {
+			continue
 		}
 		v, e := page(p)
 		if e != nil || !strings.HasSuffix(p.Tag, fmt.Sprintf("-%d", j)) {
@@ -208,7 +214,7 @@ func (c *client) release(ids []uint32) error {
 		if e != nil {
 			return e
 		}
-		if _, e = page(p); e != nil {
+		if _, e = page(p); e != nil && !isGuard(p) {
 			return e
 		}
 		if e = c.ch.SendRequest(&a.ACLDel{ACLIndex: id}).ReceiveReply(&a.ACLDelReply{}); e != nil {

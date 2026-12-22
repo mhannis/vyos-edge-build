@@ -4,11 +4,22 @@ export TZ=UTC LC_ALL=C
 unset SOURCE_DATE_EPOCH
 umask 022
 w=$PWD
-export name=2026.12.22-0014-rolling-edge${role}-r4
+export name=2026.12.22-0014-rolling-edge${role}-r5
 test "$target" = "$w/root"
 install -m 0644 build/packages/*.deb root/tmp/edge.deb
 chroot root /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C DEBIAN_FRONTEND=noninteractive /usr/bin/dpkg --log=/dev/null --no-triggers -i /tmp/edge.deb
 unlink root/tmp/edge.deb
+# Patch the pinned VyOS CLI entry points in the image, never the build host.
+(
+ cd root
+ for fix in acl installer; do
+   sha256sum --strict -c "$kit/meta/$fix.sha256"
+   git apply --whitespace=nowarn "$kit/src/$fix.patch"
+ done
+ sha256sum usr/libexec/vyos/{conf_mode/vpp_acl,op_mode/image_installer}.py >usr/share/native-vpp-lab/integration.sha256
+ test -x usr/bin/rsync
+)
+python3 "$kit/test-hooks.py" root
 (cd root;sha256sum --strict --quiet -c usr/share/native-vpp-lab/payload.sha256)
 bash "$kit/meta/check-root.sh" root
 test "$(dpkg-query --admindir="$target/var/lib/dpkg" -W -f='${Status}' vyos-lab-edge-"$role")" = 'install ok installed'
@@ -29,7 +40,7 @@ for n in ("root/opt/vyatta/etc/version","root/etc/os-release","tree/.disk/info",
  assert old in text
  p.write_text(text.replace(old,name))
 p=Path("tree/live/filesystem.packages")
-p.write_text("\n".join(sorted(p.read_text().splitlines()+["vyos-lab-edge-"+os.environ["role"]+"\t4.0-1"]))+"\n")
+p.write_text("\n".join(sorted(p.read_text().splitlines()+["vyos-lab-edge-"+os.environ["role"]+"\t5.0-1"]))+"\n")
 PY
 mksquashfs root rootfs.new -noappend -comp xz -Xbcj x86 -b 256K -always-use-fragments -reproducible -processors 10 -no-progress -mkfs-time 1797948000 -all-time 1797948000 >squash.log
 mv -f rootfs.new tree/live/filesystem.squashfs

@@ -5,11 +5,13 @@ The hardware under test is the Edge 680 with Intel X553 and C3xxx QAT, and the E
 | Change in this build | Upstream destination | Remaining work |
 |---|---|---|
 | 01 lifetime accounting | [vyos-vpp-patches PR 74](https://github.com/vyos/vyos-vpp-patches/pull/74) | Await review. The published version moves the guard and revises comments. Retire the lab patch only after verifying that the new package includes the correction. |
-| 02 child replacement | [VPP patch queue](https://github.com/vyos/vyos-vpp-patches) | Isolate policy overlap and cleanup, attribute tunnel misses, check resync, simultaneous rekey, IPv6 and wildcard selectors. |
+| 02 child replacement | [VPP patch queue](https://github.com/vyos/vyos-vpp-patches) | Isolate policy overlap and cleanup, distinguish zero-SPI UDP punts from unknown tunnels, check resync, simultaneous rekey, IPv6 and wildcard selectors. |
 | 03 worker inheritance | VPP patch queue | Test renewal independently of automatic initial placement, with and without existing worker assignment. |
 | 04 worker placement and IPv4 MSS | VPP patch queue and [vyos-1x](https://github.com/vyos/vyos-1x) | Separate placement from MSS. Make both optional with validation, config export and runtime tests. |
 | 05 QAT initialization | VPP patch queue and vyos-1x | Propose explicit VF ownership, lifecycle, safe defaults and device support checks. Model-specific PCI addresses and UIO binding must not become global defaults. |
-| Native Go IP filtering | vyos-1x and possibly a separate package | Define policy ownership, eliminate gaps after startup and ACL changes, and reclaim unattached pages. Cover base policy and both address families during updates. |
+| Native Go IP filtering | vyos-1x and possibly a separate package | Generalize guarded first binding and same-policy updates to explicit configuration. Test removals and unrelated writers. Cover base policy and both address families during updates. |
+| Image configuration copy | vyos-1x image installer | Qualify numeric ownership and metadata checks with general workloads, encrypted storage and rollback. |
+| Punt accounting | FD.io VPP and VyOS monitoring | Split the aggregate node statistic at source after upstream review. R5 exposes existing per-reason counters separately. |
 | Packaging | [vyos-build](https://github.com/vyos/vyos-build) if needed | Validate reusable package and build changes with maintainers. Keep lab-specific ISO assembly separate. |
 
 The current downstream package installs systemd drop-ins. No new native VyOS configuration nodes have been submitted. For [vyos-1x](https://github.com/vyos/vyos-1x/tree/rolling), start with interface-definitions/vpp.xml.in and data/templates/vpp, then add validators and booted smoketests. For [vyos-build](https://github.com/vyos/vyos-build/tree/rolling/scripts/package-build/vpp), review package.toml and the VPP package script. Port focused changes onto current upstream branches with real task IDs and AI disclosure. The downstream repositories have independent histories and cannot be used directly as fork branches.
