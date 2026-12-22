@@ -14,8 +14,16 @@ minisign -Vm "$inputs/$base" -P RWSIhkR/dkM2DSaBRniv/bbbAf8hmDqdbOEmgXkf1RxRoxzo
 cp -r kit "$work/kit"
 tar xf "$inputs/deps-r4.tar" -C "$work/kit"
 (cd "$work/kit";sha256sum --strict --quiet -c inputs.sha256)
+tar xf "$inputs/toolchain-r4.tar" -C "$work"
+(cd "$work/cc-debs"; sha256sum --strict -c "$repo/locks/compiler.sha256")
+mkdir "$work/cc"
+for pkg in "$work"/cc-debs/*.deb; do dpkg-deb -x "$pkg" "$work/cc"; done
+ln -s usr/lib "$work/cc/lib"
+ln -s usr/lib64 "$work/cc/lib64"
+source ci/toolchain.sh "$work/cc"
+gcc --version
 out=$work/output
-sudo -n bash "$work/kit/build.sh" "$role" "$inputs/$base" "$out"
+sudo -n env "PATH=$work/cc/bin:/usr/sbin:/usr/bin:/sbin:/bin" "EDGE_EXPECTED=$repo/locks/$role.sha256" bash "$work/kit/build.sh" "$role" "$inputs/$base" "$out"
 sudo -n diff -u "locks/$role.sha256" "$out/results.sha256"
 sudo -n bash "$repo/ci/check-image.sh" "$role" "$out"
 dest=$work/release

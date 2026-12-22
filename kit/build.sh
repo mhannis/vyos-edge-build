@@ -19,5 +19,9 @@ unsquashfs -processors 8 -no-progress -d root tree/live/filesystem.squashfs >unp
 bash "$kit/meta/check-root.sh" root
 bash "$kit/compile.sh" >compile.log 2>&1 || { tail -15 compile.log;exit 1; }
 (cd build; bash "$kit/deb.sh")
+if [[ -n ${EDGE_EXPECTED:-} ]];then
+  grep '  build/' "$EDGE_EXPECTED" | sha256sum --strict -c -
+fi
+echo 'Compressing and verifying the bootable filesystem'
 bash "$kit/author.sh"
 

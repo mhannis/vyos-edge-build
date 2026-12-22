@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: edge-images-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 env:
   GH_REPO: ${{ github.repository }}
   TAG: edge-r4-${{ github.run_id }}

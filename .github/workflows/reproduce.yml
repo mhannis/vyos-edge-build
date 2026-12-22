@@ -1,0 +1,31 @@
+name: Reproduce Edge images
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ['680','3400']
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -y --no-install-recommends install minisign xorriso squashfs-tools build-essential xz-utils
+      - name: Reconstruct locked artifacts from public sources
+        run: bash tools/fetch-inputs.sh "$RUNNER_TEMP/base"
+      - name: Build and check image
+        run: bash ci/build.sh "${{ matrix.role }}" "$RUNNER_TEMP/base" "$RUNNER_TEMP/image"
+      - name: Report hashes only
+        run: |
+          echo "### Edge ${{ matrix.role }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/image/release/"*.manifest >> "$GITHUB_STEP_SUMMARY"
+          echo '~~~' >> "$GITHUB_STEP_SUMMARY"
