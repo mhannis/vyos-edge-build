@@ -40,4 +40,10 @@ source ci/toolchain.sh /path/to/prepared/cc
 CC=gcc bash driver/rebuild.sh /path/to/kit-with-verified-deps /new/build/directory
 ```
 
-Before accepting a new digest, compare two clean builds and verify the actual plugin mapped into VPP on each model. The private workflow assembles images from a pinned plugin and checks its source manifest. Independent hosted compilation is a separate test.
+Before accepting a new digest, compare two clean builds and verify the actual plugin mapped into VPP on each model. The private release workflow checks the source manifest and rebuilds the plugin. A separate read-only workflow repeats the compilation without creating an image.
+
+### Stable RDMA link order
+
+The rdma-core 58.0 archive helper reads directory entries in filesystem order. Matching compiler revisions alone did not reproduce R9. The [archive ordering check](order-rdma.py) requires an exact member set, then recreates the static libraries in [reference order](rdma-order.txt) using deterministic archive metadata. It checks both archive hashes before linking. No object code is patched. The R9 order reproduces the existing binary. It has no intended performance effect.
+
+For a future base, choose a deterministic member order, verify the object set and repeat on independent clean hosts. Review every change before updating the member list and digests. Keep the previous release and its input set available. The image jobs in the private repository rebuild the plugin, require its original digest and compare it with the archived reference before packaging. The public repository contains the source recipe and hashes.

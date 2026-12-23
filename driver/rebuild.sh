@@ -33,6 +33,7 @@ jobs=${EDGE_JOBS:-8}
 cmake -S rdma -B rb -G Ninja -DENABLE_STATIC=1 -DENABLE_RESOLVE_NEIGH=0 -DNO_PYVERBS=1 -DENABLE_VALGRIND=0 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu -DCMAKE_INSTALL_RUNDIR:PATH=/run -DCMAKE_SYSROOT=$PWD/sys -DCMAKE_C_FLAGS="-fPIC -ffile-prefix-map=$d=/build/edge-qat" -DNO_MAN_PAGES=ON >rdma.log 2>&1
 ninja -C rb -j"$jobs" >rn.log 2>&1
 DESTDIR=$d/sys cmake --install rb >ri.log
+python3 "$src/order-rdma.py" "$d/sys/usr/lib/x86_64-linux-gnu"
 meson setup b2 dpdk --prefix=$d/inst --libdir lib -Ddefault_library=static -Dtests=false -Denable_driver_sdk=true -Dibverbs_link=static -Dplatform=generic -Ddisable_apps='*' -Denable_drivers='bus/auxiliary,bus/pci,bus/vdev,common/qat,common/mlx5,crypto/qat,net/intel/ixgbe,net/mlx5,mempool/ring,mempool/stack' --buildtype=release >meson.log 2>&1 || { tail -15 meson.log; exit 1; }
 ninja -C b2 -j"$jobs" install >ninja.log 2>&1
 python3 "$src/test-pmd.py" "$PWD"
