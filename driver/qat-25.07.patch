@@ -1,16 +1,205 @@
+--- a/drivers/common/qat/qat_qp.c
++++ b/drivers/common/qat/qat_qp.c
+@@ -72,7 +72,8 @@
+ 	uint32_t queue_size_bytes);
+ static void qat_queue_delete(struct qat_queue *queue);
+ static int qat_queue_create(struct qat_pci_device *qat_dev,
+-	struct qat_queue *queue, struct qat_qp_config *, uint8_t dir);
++	struct qat_queue *queue, struct qat_qp_config *, uint8_t dir,
++	const struct rte_memzone **created);
+ static int adf_verify_queue_size(uint32_t msg_size, uint32_t msg_num,
+ 	uint32_t *queue_size_for_csr);
+ static int adf_configure_queues(struct qat_qp *queue,
+@@ -84,7 +85,7 @@
+ static int qat_qp_build_ring_base(struct qat_pci_device *qat_dev,
+ 	void *io_addr, struct qat_queue *queue);
+ static const struct rte_memzone *queue_dma_zone_reserve(const char *queue_name,
+-	uint32_t queue_size, int socket_id);
++	uint32_t queue_size, int socket_id, const struct rte_memzone **created);
+ static int qat_qp_csr_setup(struct qat_pci_device *qat_dev, void *io_addr,
+ 	struct qat_qp *qp);
+ 
+@@ -101,7 +102,10 @@
+ 	struct qat_dev_hw_spec_funcs *ops_hw =
+ 		qat_dev_hw_spec[qat_dev->qat_dev_gen];
+ 	void *io_addr;
+-	uint32_t i;
++	const struct rte_memzone *new_tx = NULL, *new_rx = NULL;
++	struct rte_mempool *new_pool = NULL;
++	uint32_t i = 0;
++	int ret = -EFAULT;
+ 
+ 	QAT_LOG(DEBUG, "Setup qp %u on qat pci device %d gen %d",
+ 		queue_pair_id, qat_dev->qat_dev_id, qat_dev->qat_dev_gen);
+@@ -120,7 +124,8 @@
+ 		goto create_err;
+ 	}
+ 
+-	io_addr = ops_hw->qat_dev_get_transport_bar(pci_dev)->addr;
++	const struct rte_mem_resource *bar = ops_hw->qat_dev_get_transport_bar(pci_dev);
++	io_addr = bar ? bar->addr : NULL;
+ 	if (io_addr == NULL) {
+ 		QAT_LOG(ERR, "Could not find VF config space "
+ 				"(UIO driver attached?).");
+@@ -149,7 +154,7 @@
+ 	qp->enqueued = qp->dequeued = 0;
+ 
+ 	if (qat_queue_create(qat_dev, &(qp->tx_q), qat_qp_conf,
+-					ADF_RING_DIR_TX) != 0) {
++					ADF_RING_DIR_TX, &new_tx) != 0) {
+ 		QAT_LOG(ERR, "Tx queue create failed "
+ 				"queue_pair_id=%u", queue_pair_id);
+ 		goto create_err;
+@@ -160,15 +165,13 @@
+ 
+ 	if (qp->max_inflights < 2) {
+ 		QAT_LOG(ERR, "Invalid num inflights");
+-		qat_queue_delete(&(qp->tx_q));
+ 		goto create_err;
+ 	}
+ 
+ 	if (qat_queue_create(qat_dev, &(qp->rx_q), qat_qp_conf,
+-					ADF_RING_DIR_RX) != 0) {
++					ADF_RING_DIR_RX, &new_rx) != 0) {
+ 		QAT_LOG(ERR, "Rx queue create failed "
+ 				"queue_pair_id=%hu", queue_pair_id);
+-		qat_queue_delete(&(qp->tx_q));
+ 		goto create_err;
+ 	}
+ 
+@@ -179,18 +182,19 @@
+ 
+ 	QAT_LOG(DEBUG, "cookiepool: %s", op_cookie_pool_name);
+ 	qp->op_cookie_pool = rte_mempool_lookup(op_cookie_pool_name);
+-	if (qp->op_cookie_pool == NULL)
+-		qp->op_cookie_pool = rte_mempool_create(op_cookie_pool_name,
++	if (qp->op_cookie_pool == NULL) {
++		new_pool = rte_mempool_create(op_cookie_pool_name,
+ 				qp->nb_descriptors,
+ 				qat_qp_conf->cookie_size, 64, 0,
+ 				NULL, NULL, NULL, NULL,
+ 				pci_dev->device.numa_node,
+ 				0);
+-	if (!qp->op_cookie_pool) {
++		qp->op_cookie_pool = new_pool;
++	}
++	if (!qp->op_cookie_pool || qp->op_cookie_pool->elt_size <
++			qat_qp_conf->cookie_size) {
+ 		QAT_LOG(ERR, "QAT PMD Cannot create"
+ 				" op mempool");
+-		qat_queue_delete(&(qp->tx_q));
+-		qat_queue_delete(&(qp->rx_q));
+ 		goto create_err;
+ 	}
+ 
+@@ -206,29 +210,38 @@
+ 	qp->service_type = qat_qp_conf->hw->service_type;
+ 	qp->qat_dev = qat_dev;
+ 
++	ret = qat_qp_csr_setup(qat_dev, io_addr, qp);
++	if (ret)
++		goto create_err;
++
+ 	QAT_LOG(DEBUG, "QP setup complete: id: %d, cookiepool: %s",
+ 			queue_pair_id, op_cookie_pool_name);
+ 
+-	qat_qp_csr_setup(qat_dev, io_addr, qp);
+-
+ 	*qp_addr = qp;
+ 	return 0;
+ 
+ create_err:
++	/* Only the completed prefix belongs to this attempt. A retry may
++	 * borrow named rings or a pool from an earlier setup. */
+ 	if (qp) {
+-		rte_mempool_free(qp->op_cookie_pool);
+-
++		while (i != 0)
++			rte_mempool_put(qp->op_cookie_pool, qp->op_cookies[--i]);
++		if (new_pool)
++			rte_mempool_free(new_pool);
++		if (new_rx && rte_memzone_free(new_rx))
++			QAT_LOG(ERR, "Cannot release new Rx ring");
++		if (new_tx && rte_memzone_free(new_tx))
++			QAT_LOG(ERR, "Cannot release new Tx ring");
+ 		rte_free(qp->op_cookies);
+-
+ 		rte_free(qp);
+ 	}
+-
+-	return -EFAULT;
++	return ret;
+ }
+ 
+ static int
+ qat_queue_create(struct qat_pci_device *qat_dev, struct qat_queue *queue,
+-		struct qat_qp_config *qp_conf, uint8_t dir)
++		struct qat_qp_config *qp_conf, uint8_t dir,
++		const struct rte_memzone **created)
+ {
+ 	const struct rte_memzone *qp_mz;
+ 	struct rte_pci_device *pci_dev =
+@@ -256,7 +269,7 @@
+ 		qp_conf->service_str, "qp_mem",
+ 		queue->hw_bundle_number, queue->hw_queue_number);
+ 	qp_mz = queue_dma_zone_reserve(queue->memz_name, queue_size_bytes,
+-			pci_dev->device.numa_node);
++			pci_dev->device.numa_node, created);
+ 	if (qp_mz == NULL) {
+ 		QAT_LOG(ERR, "Failed to allocate ring memzone");
+ 		return -ENOMEM;
+@@ -303,13 +316,13 @@
+ 	return 0;
+ 
+ queue_create_err:
+-	rte_memzone_free(qp_mz);
++	/* The caller unwinds newly reserved zones, including this one. */
+ 	return ret;
+ }
+ 
+ static const struct rte_memzone *
+ queue_dma_zone_reserve(const char *queue_name, uint32_t queue_size,
+-		int socket_id)
++		int socket_id, const struct rte_memzone **created)
+ {
+ 	const struct rte_memzone *mz;
+ 
+@@ -333,8 +346,9 @@
+ 
+ 	QAT_LOG(DEBUG, "Allocate memzone for %s, size %u on socket %u",
+ 					queue_name, queue_size, socket_id);
+-	return rte_memzone_reserve_aligned(queue_name, queue_size,
++	*created = rte_memzone_reserve_aligned(queue_name, queue_size,
+ 		socket_id, RTE_MEMZONE_IOVA_CONTIG, queue_size);
++	return *created;
+ }
+ 
+ int
 --- a/drivers/crypto/qat/dev/qat_sym_pmd_gen1.c
 +++ b/drivers/crypto/qat/dev/qat_sym_pmd_gen1.c
-@@ -851,6 +851,81 @@
+@@ -851,6 +851,93 @@
  	return i;
  }
  
 +/* Dedicated Edge ESP profile. The VPP adapter owns packet mappings, while
 + * EAL owns the AAD slots, session descriptors and submission rings. */
 +extern int edge_packet_dma(const void *, uint64_t, size_t) __attribute__((weak));
++/* Separate the success path by VF. A reader sums the slots at CLI
++ * time. Keep atomics for multiple queues sharing the same VF. */
++struct __rte_cache_aligned edge_vf_stats {
++	uint64_t validated;
++};
++static struct edge_vf_stats edge_vfs[UINT8_MAX + 1];
 +static uint64_t edge_counts[6];
 +uint64_t edge_qat_count(unsigned int index);
 +uint64_t edge_qat_count(unsigned int index)
 +{
++	if (index == 0) {
++		uint64_t total = 0;
++		for (unsigned int i = 0; i < RTE_DIM(edge_vfs); ++i)
++			total += __atomic_load_n(&edge_vfs[i].validated, __ATOMIC_RELAXED);
++		return total;
++	}
 +	return index < RTE_DIM(edge_counts) ?
 +		__atomic_load_n(&edge_counts[index], __ATOMIC_RELAXED) : 0;
 +}
@@ -82,22 +271,23 @@
  int
  qat_sym_dp_enqueue_single_aead_gen1(void *qp_data, uint8_t *drv_ctx,
  	struct rte_crypto_vec *data, uint16_t n_data_vecs,
-@@ -870,6 +945,11 @@
+@@ -869,6 +956,11 @@
+ 
  	int32_t data_len;
  	uint32_t tail = dp_ctx->tail;
- 
++
 +	if (unlikely(!edge_ring(qp, dp_ctx)))
 +		return edge_fail(5);
 +	if (unlikely(edge_validate(ctx, data, n_data_vecs, ofs, iv, digest, aad)))
 +		return -EINVAL;
-+
+ 
  	req = (struct icp_qat_fw_la_bulk_req *)(
  		(uint8_t *)tx_queue->base_addr + tail);
- 	cookie = qp->op_cookies[tail >> tx_queue->trailz];
-@@ -884,6 +964,22 @@
+@@ -883,6 +975,23 @@
+ 
  	enqueue_one_aead_job_gen1(ctx, req, iv, digest, aad, ofs,
  		(uint32_t)data_len);
- 
++
 +	/* Recheck the formatted in-place descriptor before advancing the tail. */
 +	const struct icp_qat_fw_la_cipher_req_params *cp =
 +		(const void *)&req->serv_specif_rqpars;
@@ -112,8 +302,8 @@
 +			ap->auth_res_addr != digest->iova || ap->u1.aad_adr != aad->iova ||
 +			ap->u2.aad_sz != 16))
 +		return edge_fail(4);
-+	__atomic_fetch_add(&edge_counts[0], 1, __ATOMIC_RELAXED);
-+
++	__atomic_fetch_add(&edge_vfs[qp->qat_dev->qat_dev_id].validated,
++		1, __ATOMIC_RELAXED);
+ 
  	dp_ctx->tail = tail;
  	dp_ctx->cached_enqueue++;
- 

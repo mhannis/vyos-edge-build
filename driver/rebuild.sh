@@ -36,5 +36,6 @@ DESTDIR=$d/sys cmake --install rb >ri.log
 meson setup b2 dpdk --prefix=$d/inst --libdir lib -Ddefault_library=static -Dtests=false -Denable_driver_sdk=true -Dibverbs_link=static -Dplatform=generic -Ddisable_apps='*' -Denable_drivers='bus/auxiliary,bus/pci,bus/vdev,common/qat,common/mlx5,crypto/qat,net/intel/ixgbe,net/mlx5,mempool/ring,mempool/stack' --buildtype=release >meson.log 2>&1 || { tail -15 meson.log; exit 1; }
 ninja -C b2 -j"$jobs" install >ninja.log 2>&1
 python3 "$src/test-pmd.py" "$PWD"
+python3 "$src/test-queue.py" "$PWD"
 bash "$src/plugin.sh"
 sha256sum -c --strict "$src/plugin.sha256"

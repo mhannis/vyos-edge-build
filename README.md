@@ -1,6 +1,6 @@
 # VyOS on Edge 680 and Edge 3400
 
-Source snapshot of the R8 lab builds for the Edge 680 (Intel X553 and C3xxx QAT) and Edge 3400 (ConnectX-4 Lx and C62x QAT). Independent downstream work. These are experimental settings for prepared lab routers. There is no official endorsement, hardware qualification or automatic deployment.
+Source snapshot of the R9 lab builds for the Edge 680 (Intel X553 and C3xxx QAT) and Edge 3400 (ConnectX-4 Lx and C62x QAT). Independent downstream work. These are experimental settings for prepared lab routers. There is no official endorsement, hardware qualification or automatic deployment.
 
 | Source | Function |
 |---|---|
@@ -9,7 +9,7 @@ Source snapshot of the R8 lab builds for the Edge 680 (Intel X553 and C3xxx QAT)
 | [Qualification](https://github.com/mhannis/vyos-lab) | Isolated VPP, KVM and XFRM tests |
 | [Upstream plan](UPSTREAM.md) | Mapping from experimental changes to maintainable patches, starting with [PR 74](https://github.com/vyos/vyos-vpp-patches/pull/74) |
 
-The source is shared separately from the private build and binary archive. The two [workflow examples](workflow-examples) are disabled here. They show how the private build runs one job per target, verifies the model-specific package and hash manifests, then publishes the pair together. The R8 image is a remix of a signed official base. The result is unsigned. No ISO, firmware, vendor archive or lab inventory is hosted in this repository.
+The source is shared separately from the private build and binary archive. The two [workflow examples](workflow-examples) are disabled here. They show how the private build runs one job per target, verifies the model-specific package and hash manifests, then publishes the pair together. The R9 image is a remix of a signed official base. The result is unsigned. No ISO, firmware, vendor archive or lab inventory is hosted in this repository.
 
 ## What is required
 
@@ -35,19 +35,21 @@ Existing router identity, role, routing policy and feed snapshots stay outside t
 
 OpenAI Codex assisted with the code, tests and documentation. Upstream licenses and attribution remain applicable. The patches modify the [VyOS VPP patch queue](https://github.com/vyos/vyos-vpp-patches) and the underlying [FD.io VPP](https://github.com/FDio/vpp) source.
 
-## R8 QAT checks
+## R9 QAT checks
+
+R9 fixes partial queue initialization cleanup and separates the validation counter by VF. The [driver notes](driver/README.md) cover the ownership rules, test fixtures and limits.
 
 Read the [driver build and limitations](driver/README.md) first. This profile checks QAT submissions in VPP and the DPDK 25.07 poll mode driver. The original kernel and physical function module remain installed. A service-scoped mount loads the custom DPDK plugin. Verify its digest through the VPP process mount namespace. Use `show edge qat pmd` in vppctl to compare actual validation counts with hardware completions under load. The supported test workload uses single-buffer ESP with AES-256-GCM. This build cannot provide hardware isolation or fix Intel silicon.
 
-The driver build requires Meson, Ninja, pkg-config and Python pip in addition to the base tools. A verified plugin in the input directory named `edge-pmd-r8.so` skips compilation. The [driver checksum](driver/plugin.sha256) is mandatory in both cases.
+The driver build requires Meson, Ninja, pkg-config and Python pip in addition to the base tools. A verified plugin in the input directory named `edge-pmd-r9.so` skips compilation. The [driver checksum](driver/plugin.sha256) is mandatory in both cases.
 
-## R8 operational checks
+## R9 operational checks
 
 - Run `sudo vppctl show edge ipsec punts` before and after load. Compare IPv4 and IPv6 zero-SPI UDP deltas with the two unknown-tunnel deltas and `show punt stats`. The VPP 25.10 tunnel-input node includes non-ESP markers in its aggregate miss count. A marker alone does not authenticate IKE. Preserve the raw counter, check unexplained deltas and verify delivery independently.
 - The image patches the two pinned VyOS commands at assembly. In the prepared LABLAN input-only profile the existing ACL command invokes the compiled Go client in the same apply operation. An initially empty binding gets a temporary dual-stack deny guard. The client validates the base, verifies new pages and switches the full input list together. An invalid feed with no accepted snapshot leaves the guard attached and reports an error. The timer refreshes every five minutes. Check with `sudo /var/lib/native-vpp-r2/lab-feed check` and inspect `/run/qatlab/ipfeed-state.json`. This does not cover traffic before ACL configuration starts, explicit interface removal, other tag layouts or independent API writers.
 - Stop services writing to the configuration tree, including the management database, before adding an image. R5 ordinary unencrypted image adds use numeric IDs, physical symlinks, hard links, ACLs and extended attributes with a dry checksum comparison. A live database marker or a nonempty destination aborts the copy. An older running image still uses its own installer. For a first upgrade from R4, use the verified R5 installer from the matching extracted root on the pinned base or independently reconcile the staged metadata before reboot. Check application data, services and boot selection before resuming testing.
 
-The source archive and compiler retain their R4 input names because the base dependencies are unchanged. ISO output and package versions are R8 and 8.0-1. OpenAI Codex assisted with these changes and tests.
+The source archive and compiler retain their R4 input names because the base dependencies are unchanged. ISO output and package versions are R9 and 9.0-1. OpenAI Codex assisted with these changes and tests.
 
 ## R6 receive and rekey changes
 

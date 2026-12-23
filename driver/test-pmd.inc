@@ -22,7 +22,8 @@ int main(void)
 {
 	uint8_t queue[1024] __attribute__((aligned(128))) = {0};
 	void *cookies[8] = {0};
-	struct qat_qp qp = {.max_inflights=7, .nb_descriptors=8, .op_cookies=cookies,
+	struct qat_pci_device vf = {.qat_dev_id=1};
+	struct qat_qp qp = {.qat_dev=&vf, .max_inflights=7, .nb_descriptors=8, .op_cookies=cookies,
 		.qat_dev_gen=QAT_GEN2, .tx_q={.base_addr=queue, .modulo_mask=1023,
 		.trailz=7, .msg_size=128}};
 	struct qat_sym_dp_ctx dc = {.session=&session};
@@ -52,7 +53,9 @@ int main(void)
 	ap->u2.aad_sz=0; DENIED(4); ap->u2.aad_sz=16;
 	assert(BUILD()==0);
 	session.aad_len=12;
+	vf.qat_dev_id=255;
 	assert(BUILD()==0);
+	assert(edge_vfs[1].validated==1 && edge_vfs[255].validated==1);
 	assert(dc.tail==256 && dc.cached_enqueue==2 && edge_qat_count(0)==2);
 	assert(qp.tx_q.tail==0 && !qp.enqueued);
 	puts("PMD RAM test passed: two accepted, five rejected, no hardware submissions");

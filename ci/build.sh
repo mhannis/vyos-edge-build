@@ -23,10 +23,10 @@ ln -s usr/lib64 "$work/cc/lib64"
 source ci/toolchain.sh "$work/cc"
 gcc --version
 # The pinned PMD can also be rebuilt with driver/rebuild.sh.
-if [[ -f "$inputs/edge-pmd-r8.so" ]]; then
-  cp "$inputs/edge-pmd-r8.so" "$work/kit/dpdk_plugin.so"
-elif [[ -f "$repo/driver/edge-pmd-r8.so.xz" ]]; then
-  xz -dc "$repo/driver/edge-pmd-r8.so.xz" >"$work/kit/dpdk_plugin.so"
+if [[ -f "$inputs/edge-pmd-r9.so" ]]; then
+  cp "$inputs/edge-pmd-r9.so" "$work/kit/dpdk_plugin.so"
+elif [[ -f "$repo/driver/edge-pmd-r9.so.xz" ]]; then
+  xz -dc "$repo/driver/edge-pmd-r9.so.xz" >"$work/kit/dpdk_plugin.so"
 else
   # Use the verified wrapper for CMake and Meson as well as the adapter.
   CC=gcc bash "$repo/driver/rebuild.sh" "$work/kit" "$work/pmd"
@@ -40,8 +40,8 @@ sudo -n bash "$repo/ci/check-image.sh" "$role" "$out"
 dest=$work/release
 mkdir "$dest"
 # The build tree is owned by root and mode 0700. Avoid shell globbing there.
-iso=vyos-2026.12.22-0014-rolling-edge$role-r8-amd64.iso
-deb=vyos-lab-edge-${role}_8.0-1_amd64.deb
+iso=vyos-2026.12.22-0014-rolling-edge$role-r9-amd64.iso
+deb=vyos-lab-edge-${role}_9.0-1_amd64.deb
 stage() {
   sudo -n install -m 0644 -o "$(id -u)" -g "$(id -g)" "$out/$1" "$dest/$2"
 }

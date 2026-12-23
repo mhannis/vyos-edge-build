@@ -7,7 +7,7 @@ case "$role" in
   3400) module=qat_c62x; worker=2; ports=3; lan=eth6; other=680;;
   *) exit 2;;
 esac
-version=2026.12.22-0014-rolling-edge$role-r8
+version=2026.12.22-0014-rolling-edge$role-r9
 grep -qF "$version" root/opt/vyatta/etc/version
 grep -qF "$version" verified/version.json
 grep -qF "vyos-lab-edge-$role" verified/live/filesystem.packages

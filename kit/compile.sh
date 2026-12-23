@@ -29,8 +29,8 @@ for kind in C JSON;do
   ext=h; if test "$kind" = JSON;then ext=json;fi
   python3 "$s/tools/vppapigen/vppapigen" --includedir "$s" --outputdir linux-cp --input "$p/lcp_nl.api" --output "linux-cp/lcp_nl.api.$ext" "$kind"
 done
-sed -i 's/25.10.0-lab-xfrm-r2/25.10.0-81-edge-r8/' "$p/lcp_nl.c"
-grep -q '25.10.0-81-edge-r8' "$p/lcp_nl.c"
+sed -i 's/25.10.0-lab-xfrm-r2/25.10.0-81-edge-r9/' "$p/lcp_nl.c"
+grep -q '25.10.0-81-edge-r9' "$p/lcp_nl.c"
 cp "$kit/src/punt_cli.c" "$p/lcp_punt_cli.c"
 gcc -Wall -Werror "$kit/test-qat.c" -o test-qat
 ./test-qat

@@ -1,6 +1,6 @@
 # Edge QAT request validation
 
-R8 targets the dedicated Edge 680 and 3400 profiles only. Both Intel VF families select Gen2 in DPDK 25.07. The Gen2 symmetric driver reuses the Gen1 raw context setup. VPP calls its single-request enqueue function and publishes the batch with enqueue_done. Linux QAT 4.28.0 manages the physical function. Its kernel message submission routine does not mediate these raw userspace queues.
+R9 targets the dedicated Edge 680 and 3400 profiles only. Both Intel VF families select Gen2 in DPDK 25.07. The Gen2 symmetric driver reuses the Gen1 raw context setup. VPP calls its single-request enqueue function and publishes the batch with enqueue_done. Linux QAT 4.28.0 manages the physical function. Its kernel message submission routine does not mediate these raw userspace queues.
 
 ## Reasons and scope
 
@@ -10,6 +10,14 @@ R8 targets the dedicated Edge 680 and 3400 profiles only. Both Intel VF families
 * The earlier VPP guard checks pool boundaries and the single-buffer ESP layout before queueing. It covers async AES-256-GCM with 8 or 12 bytes of AAD and a 16-byte tag. The lab PMD restricts the Gen1/2 single AEAD path to this GCM layout. Chained frames or other workloads can be refused. The image includes the ixgbe and mlx5 NIC drivers for these profiles. It is unsuitable as a general DPDK replacement.
 
 The checks assume trusted VPP, EAL, memory maps and exclusive local VF ownership. They cannot contain a malicious direct writer, pin mappings against all races, guarantee DMA isolation or recover a hung platform. Other submission paths, guests and shared accelerators remain outside scope. Leave the Linux VFIO denylist intact. No QAT firmware or kernel module changes are included.
+
+## R9 queue setup and statistics
+
+The DPDK queue setup path tracks newly reserved TX and RX memory zones separately from successful lookups. On failure it returns only acquired cookies, releases the newly created pool and releases its own rings in reverse order. It refuses a missing transport mapping, an undersized cookie pool or an unavailable queue setup callback. Normal teardown and hardware reset are unchanged. This is a startup and retry fix. It does not establish that normal forwarding leaks memory.
+
+The validated counter now uses a separate cache line per device ID. Each VF can receive requests from more than one queue, so increments remain atomic. CLI reads sum all slots. There are no changes to packet acceptance, encryption, mapping checks or the error counters. Confirm any CPU benefit in a separate controlled experiment.
+
+The [queue test](test-queue.py) compiles the actual setup and allocation code using the DPDK build flags and substitutes in-memory resource and register fixtures. It exercises 1,096 cases across new and reused resources, all cookie acquisition positions, queue alignment, transport, pool size, setup callback and successful handoff. It never accesses a hardware queue. The raw builder test also verifies aggregation across two distinct VF IDs.
 
 ## Verify
 
@@ -21,7 +29,7 @@ The builder checks [the plugin hash](plugin.sha256) before installing. On Ubuntu
 
 The [Intel hardware 1.7 release notes](https://cdrdv2-public.intel.com/710057/336211_Intel%20QAT%20--%20CE%20RN_rev037.pdf) describe both errata. Changes to DPDK are under BSD-3-Clause and the VPP adapter changes are under Apache-2.0. Original project licenses and notices apply. OpenAI Codex assisted with the changes and validation.
 
-### Matching the R8 reference compiler
+### Matching the R9 reference compiler
 
 The [public image builder](../ci/build.sh) installs the [locked toolchain](../locks/compiler.sha256) before the driver build. It uses GCC 13.3.0-6ubuntu2~24.04.2 and binutils 2.42-4ubuntu2.12. An earlier hosted build with a different Ubuntu GCC revision passed the RAM test but failed the plugin digest. Treat a digest mismatch as a failed reproduction. The compiler version is embedded in the ELF comment section and other sections may also vary. The build keeps the original plugin and ISO digests.
 
@@ -32,4 +40,4 @@ source ci/toolchain.sh /path/to/prepared/cc
 CC=gcc bash driver/rebuild.sh /path/to/kit-with-verified-deps /new/build/directory
 ```
 
-A local source rebuild with this toolchain produced the exact plugin tested on both models. Independent hosted source reproduction is pending.
+Before accepting a new digest, compare two clean builds and verify the actual plugin mapped into VPP on each model. The private workflow assembles images from a pinned plugin and checks its source manifest. Independent hosted compilation is a separate test.
