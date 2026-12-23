@@ -31,3 +31,9 @@ The two [DPDK and VPP changes](driver/README.md) are scoped to trusted single-bu
 ## R9 follow-up
 
 Submit DPDK queue allocation cleanup separately from the Edge-specific validation counters. The [lifecycle fixtures](driver/test-queue.py) check creation failures, borrowed resources and the setup callback. The [Intel Linux transport candidate](review/qat-4.28) is independent work for the external driver source. It is excluded from the ISO, requires kernel qualification and has not been sent upstream.
+
+## Current driver review
+
+The [DPDK series](review/dpdk-qat) targets queue setup on the development tree. Keep Edge-only admission checks and statistics out of the initial ownership patch. The [current mainline Linux transport](https://github.com/torvalds/linux/blob/master/drivers/crypto/intel/qat/qat_common/adf_transport.c) already unwinds completed banks. The separate 4.28.0 fix targets Intel's external package. Confirm the current vendor release and coordinate through [Intel QAT support](https://intel.github.io/quickassist/qat_general/contact.html).
+
+The [VPP raw path](https://github.com/FDio/vpp/blob/master/src/plugins/dpdk/cryptodev/cryptodev_raw_data_path.c) now uses different queue structures. Reproduce mid-batch refusal in the current code and verify both error paths, context reset and subsequent completion before proposing a fix through [FD.io Gerrit](https://docs.fd.io/vpp/25.10/contributing/gitreview.html). Do not transplant the downstream hunk directly. For VyOS, track the first packages containing each accepted change and remove the corresponding downstream patch only after the [tuning and regression checks](TUNING.md) pass.

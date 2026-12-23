@@ -1,0 +1,22 @@
+--- a/drivers/common/qat/qat_qp.c
++++ b/drivers/common/qat/qat_qp.c
+@@ -124,7 +124,8 @@
+ 		goto create_err;
+ 	}
+ 
+-	io_addr = ops_hw->qat_dev_get_transport_bar(pci_dev)->addr;
++	const struct rte_mem_resource *bar = ops_hw->qat_dev_get_transport_bar(pci_dev);
++	io_addr = bar ? bar->addr : NULL;
+ 	if (io_addr == NULL) {
+ 		QAT_LOG(ERR, "Could not find VF config space "
+ 				"(UIO driver attached?).");
+@@ -190,7 +191,8 @@
+ 				0);
+ 		qp->op_cookie_pool = new_pool;
+ 	}
+-	if (!qp->op_cookie_pool) {
++	if (!qp->op_cookie_pool || qp->op_cookie_pool->elt_size <
++			qat_qp_conf->cookie_size) {
+ 		QAT_LOG(ERR, "QAT PMD Cannot create"
+ 				" op mempool");
+ 		goto create_err;

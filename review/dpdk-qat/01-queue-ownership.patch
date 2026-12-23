@@ -1,0 +1,150 @@
+--- a/drivers/common/qat/qat_qp.c
++++ b/drivers/common/qat/qat_qp.c
+@@ -72,7 +72,8 @@
+ 	uint32_t queue_size_bytes);
+ static void qat_queue_delete(struct qat_queue *queue);
+ static int qat_queue_create(struct qat_pci_device *qat_dev,
+-	struct qat_queue *queue, struct qat_qp_config *, uint8_t dir);
++	struct qat_queue *queue, struct qat_qp_config *, uint8_t dir,
++	const struct rte_memzone **created);
+ static int adf_verify_queue_size(uint32_t msg_size, uint32_t msg_num,
+ 	uint32_t *queue_size_for_csr);
+ static int adf_configure_queues(struct qat_qp *queue,
+@@ -84,7 +85,7 @@
+ static int qat_qp_build_ring_base(struct qat_pci_device *qat_dev,
+ 	void *io_addr, struct qat_queue *queue);
+ static const struct rte_memzone *queue_dma_zone_reserve(const char *queue_name,
+-	uint32_t queue_size, int socket_id);
++	uint32_t queue_size, int socket_id, const struct rte_memzone **created);
+ static int qat_qp_csr_setup(struct qat_pci_device *qat_dev, void *io_addr,
+ 	struct qat_qp *qp);
+ 
+@@ -101,7 +102,9 @@
+ 	struct qat_dev_hw_spec_funcs *ops_hw =
+ 		qat_dev_hw_spec[qat_dev->qat_dev_gen];
+ 	void *io_addr;
+-	uint32_t i;
++	const struct rte_memzone *new_tx = NULL, *new_rx = NULL;
++	struct rte_mempool *new_pool = NULL;
++	uint32_t i = 0;
+ 
+ 	QAT_LOG(DEBUG, "Setup qp %u on qat pci device %d gen %d",
+ 		queue_pair_id, qat_dev->qat_dev_id, qat_dev->qat_dev_gen);
+@@ -149,7 +152,7 @@
+ 	qp->enqueued = qp->dequeued = 0;
+ 
+ 	if (qat_queue_create(qat_dev, &(qp->tx_q), qat_qp_conf,
+-					ADF_RING_DIR_TX) != 0) {
++					ADF_RING_DIR_TX, &new_tx) != 0) {
+ 		QAT_LOG(ERR, "Tx queue create failed "
+ 				"queue_pair_id=%u", queue_pair_id);
+ 		goto create_err;
+@@ -160,15 +163,13 @@
+ 
+ 	if (qp->max_inflights < 2) {
+ 		QAT_LOG(ERR, "Invalid num inflights");
+-		qat_queue_delete(&(qp->tx_q));
+ 		goto create_err;
+ 	}
+ 
+ 	if (qat_queue_create(qat_dev, &(qp->rx_q), qat_qp_conf,
+-					ADF_RING_DIR_RX) != 0) {
++					ADF_RING_DIR_RX, &new_rx) != 0) {
+ 		QAT_LOG(ERR, "Rx queue create failed "
+ 				"queue_pair_id=%hu", queue_pair_id);
+-		qat_queue_delete(&(qp->tx_q));
+ 		goto create_err;
+ 	}
+ 
+@@ -179,18 +180,18 @@
+ 
+ 	QAT_LOG(DEBUG, "cookiepool: %s", op_cookie_pool_name);
+ 	qp->op_cookie_pool = rte_mempool_lookup(op_cookie_pool_name);
+-	if (qp->op_cookie_pool == NULL)
+-		qp->op_cookie_pool = rte_mempool_create(op_cookie_pool_name,
++	if (qp->op_cookie_pool == NULL) {
++		new_pool = rte_mempool_create(op_cookie_pool_name,
+ 				qp->nb_descriptors,
+ 				qat_qp_conf->cookie_size, 64, 0,
+ 				NULL, NULL, NULL, NULL,
+ 				pci_dev->device.numa_node,
+ 				0);
++		qp->op_cookie_pool = new_pool;
++	}
+ 	if (!qp->op_cookie_pool) {
+ 		QAT_LOG(ERR, "QAT PMD Cannot create"
+ 				" op mempool");
+-		qat_queue_delete(&(qp->tx_q));
+-		qat_queue_delete(&(qp->rx_q));
+ 		goto create_err;
+ 	}
+ 
+@@ -215,20 +216,27 @@
+ 	return 0;
+ 
+ create_err:
++	/* Only the completed prefix belongs to this attempt. A retry may
++	 * borrow named rings or a pool from an earlier setup. */
+ 	if (qp) {
+-		rte_mempool_free(qp->op_cookie_pool);
+-
++		while (i != 0)
++			rte_mempool_put(qp->op_cookie_pool, qp->op_cookies[--i]);
++		if (new_pool)
++			rte_mempool_free(new_pool);
++		if (new_rx && rte_memzone_free(new_rx))
++			QAT_LOG(ERR, "Cannot release new Rx ring");
++		if (new_tx && rte_memzone_free(new_tx))
++			QAT_LOG(ERR, "Cannot release new Tx ring");
+ 		rte_free(qp->op_cookies);
+-
+ 		rte_free(qp);
+ 	}
+-
+ 	return -EFAULT;
+ }
+ 
+ static int
+ qat_queue_create(struct qat_pci_device *qat_dev, struct qat_queue *queue,
+-		struct qat_qp_config *qp_conf, uint8_t dir)
++		struct qat_qp_config *qp_conf, uint8_t dir,
++		const struct rte_memzone **created)
+ {
+ 	const struct rte_memzone *qp_mz;
+ 	struct rte_pci_device *pci_dev =
+@@ -256,7 +264,7 @@
+ 		qp_conf->service_str, "qp_mem",
+ 		queue->hw_bundle_number, queue->hw_queue_number);
+ 	qp_mz = queue_dma_zone_reserve(queue->memz_name, queue_size_bytes,
+-			pci_dev->device.numa_node);
++			pci_dev->device.numa_node, created);
+ 	if (qp_mz == NULL) {
+ 		QAT_LOG(ERR, "Failed to allocate ring memzone");
+ 		return -ENOMEM;
+@@ -303,13 +311,13 @@
+ 	return 0;
+ 
+ queue_create_err:
+-	rte_memzone_free(qp_mz);
++	/* The caller unwinds newly reserved zones, including this one. */
+ 	return ret;
+ }
+ 
+ static const struct rte_memzone *
+ queue_dma_zone_reserve(const char *queue_name, uint32_t queue_size,
+-		int socket_id)
++		int socket_id, const struct rte_memzone **created)
+ {
+ 	const struct rte_memzone *mz;
+ 
+@@ -333,8 +341,9 @@
+ 
+ 	QAT_LOG(DEBUG, "Allocate memzone for %s, size %u on socket %u",
+ 					queue_name, queue_size, socket_id);
+-	return rte_memzone_reserve_aligned(queue_name, queue_size,
++	*created = rte_memzone_reserve_aligned(queue_name, queue_size,
+ 		socket_id, RTE_MEMZONE_IOVA_CONTIG, queue_size);
++	return *created;
+ }
+ 
+ int
