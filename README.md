@@ -1,6 +1,6 @@
 # VyOS on Edge 680 and Edge 3400
 
-See the [Edge tuning guide](TUNING.md) for the saved configuration, generated values, test results and rollback steps.
+See the [Edge tuning guide](TUNING.md) for saved settings, measured latency, worker placement and rollback. Download the [queue calculator](tools/queues.html) and open it locally to compare ring depths without changing a router.
 
 Source snapshot of the R9 lab builds for the Edge 680 (Intel X553 and C3xxx QAT) and Edge 3400 (ConnectX-4 Lx and C62x QAT). Independent downstream work. These are experimental settings for prepared lab routers. There is no official endorsement, hardware qualification or automatic deployment.
 

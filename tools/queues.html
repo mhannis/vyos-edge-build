@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Edge queue layout and memory budget</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f5fa;color:#162e45;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:28px 24px}h1{letter-spacing:-.035em;line-height:1.1;font-size:clamp(28px,4vw,40px);margin:8px 0 10px}h2{font-size:19px;margin:0 0 14px}
+p{margin:8px 0 13px}small,.muted{color:#4f6477;font-size:14px}header small{color:#026961;letter-spacing:.13em;font-size:12px;font-weight:800}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}section,.toolbar{background:white;border:1px solid #d6e1ea;border-radius:14px;padding:22px}label{font-weight:650;font-size:14px}
+select,button{font:inherit;color:inherit;border:1px solid #a2b9c7;padding:9px;border-radius:7px;background:white;cursor:pointer}select{display:block;width:100%;margin-top:5px}
+.toolbar{display:grid;grid-template-columns:repeat(3,1fr) auto;align-items:end;gap:16px;margin:20px 0 18px;padding:16px 20px}button{font-size:14px;background:#163951;color:white;padding:10px 15px}
+table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:9px 8px;border-bottom:1px solid #dce4ec;font-size:14px}th{font-weight:600;color:#526678}tr:first-child td{background:#edf3fa}td:last-child,td:first-child{font-weight:650;color:#006862}b{font-weight:680}
+.numbers{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px}output{display:block;font-weight:700;font-size:25px;letter-spacing:-.03em}
+#status{background:#e2f5f0;color:#075952;padding:13px;border-radius:8px;font-size:14px;margin-top:15px}#status.warn{background:#fff1db;color:#7b4304}
+hr{border:0;border-bottom:1px solid #dfebef;margin:16px 0}footer{margin-top:18px}summary{cursor:pointer;font-weight:650}details{margin-top:12px}
+@media(max-width:750px){main{padding:16px}.grid{grid-template-columns:1fr}.toolbar{grid-template-columns:1fr 1fr}section{padding:15px}td,th{font-size:13px;padding:7px 5px}}
+</style>
+<main>
+<header><small>EDGE ROUTER LAB &nbsp; / &nbsp; VPP + DPDK</small>
+<h1>How many queues, and how deep?</h1>
+<p>Explore the lab settings locally. This page never connects to a router or applies changes.</p></header>
+<div class="toolbar">
+<label>Router<select id="model"><option value="a">680 A</option><option value="b">680 B</option><option value="hub">3400</option></select></label>
+<label>WAN RX depth<select id="rx"></select></label>
+<label>LAN RX and TX depth<select id="lan"></select></label>
+<button id="reset">Tested values</button>
+</div>
+<div class="grid">
+<section>
+<h2 id="counts"></h2>
+<p id="why"></p>
+<table><thead><tr><th>WAN receive</th><th>VPP thread</th><th>Transmit per port</th></tr></thead><tbody id="map"></tbody></table>
+<p id="placement" class="muted"></p>
+</section>
+<section aria-live="polite">
+<h2>Buffer budget</h2>
+<div class="numbers"><div><small>Generated buffers</small><output id="pool"></output></div><div><small>Change vs tested</small><output id="extra"></output></div></div>
+<div id="status"></div>
+<hr>
+<h2>Burst size at 10 Gb/s</h2>
+<p id="burst"></p><p class="muted">This is the time to transmit the queued bytes at line rate. It excludes link overhead and assumes one 1,500-byte packet per descriptor. It does not predict actual latency or CPU drain time.</p>
+</section></div>
+<footer class="muted"><b>What to measure</b> &nbsp; Check receive misses, TX failures, free buffers, tunnel packet gaps, loaded p99 and TCP retries together. A single encrypted flow can stay on one worker.</footer>
+<details class="muted"><summary>Calculation and assumptions</summary>
+<p>Each port uses one RX queue per worker and one TX queue per VPP thread. WAN TX stays at 8,192. The calculated pool is 2.5 times the total descriptor count plus the per-thread cache allowance inside that multiplier. Each thread contributes 256 cache entries. Minimum 16,384 buffers. Estimated memory uses a 2,496-byte buffer stride. Actual allocation also depends on rounding, rings and other consumers.</p>
+<p>Uncommitted hugepages are a snapshot, using free minus reserved pages at 2 MiB each. The 680 samples were taken after the WAN changes. The hub sample uses the original WAN settings. The dropdown lists comparison depths, including values that have not been tested. A positive margin alone does not establish that a router will start.</p>
+</details>
+</main>
+<script>
+const el=id=>document.getElementById(id), fmt=n=>n.toLocaleString('en-US');
+function budget(w,rx,lan){return Math.max(16384,Math.floor(2.5*(w*(rx+lan)+(w+1)*(8192+lan+256))))}
+function show(){
+ const m=el('model').value, hub=m==='hub',w=hub?3:4,r=+el('rx').value,l=+el('lan').value;
+ const base=budget(w,8192,1024),n=budget(w,r,l),delta=(n-base)*2496/1048576;
+ const free={a:348,b:348,hub:318}[m];
+ el('counts').textContent=w+' RX queues and '+(w+1)+' TX queues';
+ el('why').textContent=w+' forwarding workers receive and transmit. The main thread has its own transmit queue for control traffic.';
+ const t=el('map');t.replaceChildren();
+ for(let i=0;i<=w;i++){const tr=t.insertRow();for(const x of [i?'RX '+(i-1):'None',i?'Worker '+(i-1):'Main','TX '+i])tr.insertCell().textContent=x}
+ el('placement').textContent='The LAN has '+w+' receive queues. All are assigned to worker '+(hub?2:0)+' to keep outbound encryption on the same core.';
+ el('pool').textContent=fmt(n);el('extra').textContent=(delta>0?'+':'')+delta.toFixed(1)+' MiB';
+ const a=el('status');a.className=delta>0?'warn':'';
+ a.textContent='Snapshot of free hugepage memory after reservations is '+free+' MiB. '+(delta>free?'This estimate exceeds it by '+(delta-free).toFixed(1)+' MiB before other costs.':'Estimated remaining headroom is '+(free-delta).toFixed(1)+' MiB before other costs.');
+ el('burst').textContent='One full WAN RX queue of '+fmt(r)+' slots holds about '+(r*1500*8/1e7).toFixed(2)+' ms of incoming traffic. An empty queue adds no wait for these packets.';
+}
+function reset(){
+ for(const k of ['rx','lan']){const s=el(k);s.replaceChildren();for(let n=1024;n<=(el('model').value==='hub'?32768:8192);n*=2)s.add(new Option(fmt(n),n));s.value=k==='rx'?8192:1024}
+ show()
+}
+el('model').onchange=el('reset').onclick=reset;el('rx').onchange=el('lan').onchange=show;reset()
+</script>
+</html>
