@@ -14,16 +14,6 @@ minisign -Vm "$inputs/$base" -P RWSIhkR/dkM2DSaBRniv/bbbAf8hmDqdbOEmgXkf1RxRoxzo
 cp -r kit "$work/kit"
 tar xf "$inputs/deps-r4.tar" -C "$work/kit"
 (cd "$work/kit";sha256sum --strict --quiet -c inputs.sha256)
-# The pinned PMD can also be rebuilt with driver/rebuild.sh.
-if [[ -f "$inputs/edge-pmd-r8.so" ]]; then
-  cp "$inputs/edge-pmd-r8.so" "$work/kit/dpdk_plugin.so"
-elif [[ -f "$repo/driver/edge-pmd-r8.so.xz" ]]; then
-  xz -dc "$repo/driver/edge-pmd-r8.so.xz" >"$work/kit/dpdk_plugin.so"
-else
-  bash "$repo/driver/rebuild.sh" "$work/kit" "$work/pmd"
-  cp "$work/pmd/dpdk_plugin.so" "$work/kit/dpdk_plugin.so"
-fi
-(cd "$work/kit"; sha256sum --strict -c "$repo/driver/plugin.sha256")
 tar xf "$inputs/toolchain-r4.tar" -C "$work"
 (cd "$work/cc-debs"; sha256sum --strict -c "$repo/locks/compiler.sha256")
 mkdir "$work/cc"
@@ -32,6 +22,17 @@ ln -s usr/lib "$work/cc/lib"
 ln -s usr/lib64 "$work/cc/lib64"
 source ci/toolchain.sh "$work/cc"
 gcc --version
+# The pinned PMD can also be rebuilt with driver/rebuild.sh.
+if [[ -f "$inputs/edge-pmd-r8.so" ]]; then
+  cp "$inputs/edge-pmd-r8.so" "$work/kit/dpdk_plugin.so"
+elif [[ -f "$repo/driver/edge-pmd-r8.so.xz" ]]; then
+  xz -dc "$repo/driver/edge-pmd-r8.so.xz" >"$work/kit/dpdk_plugin.so"
+else
+  # Use the verified wrapper for CMake and Meson as well as the adapter.
+  CC=gcc bash "$repo/driver/rebuild.sh" "$work/kit" "$work/pmd"
+  cp "$work/pmd/dpdk_plugin.so" "$work/kit/dpdk_plugin.so"
+fi
+(cd "$work/kit"; sha256sum --strict -c "$repo/driver/plugin.sha256")
 out=$work/output
 sudo -n env "PATH=$work/cc/bin:/usr/sbin:/usr/bin:/sbin:/bin" "EDGE_EXPECTED=$repo/locks/$role.sha256" bash "$work/kit/build.sh" "$role" "$inputs/$base" "$out"
 sudo -n diff -u "locks/$role.sha256" "$out/results.sha256"

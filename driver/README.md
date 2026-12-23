@@ -20,3 +20,16 @@ Use `sudo vppctl show edge qat guard` and `sudo vppctl show edge qat pmd`. Requi
 The builder checks [the plugin hash](plugin.sha256) before installing. On Ubuntu 24.04 amd64 use GCC 13.3, GNU binutils 2.42, Meson 1.3.2, Ninja, Python 3 with pip, pkg-config, curl, xz and git. Run `bash driver/rebuild.sh /path/to/kit-with-verified-deps /new/build/directory` after unpacking the locked dependencies. The script checks the hashes for DPDK 25.07, rdma-core 58.0, CMake and Debian development packages before use. An offline EDGE_DRIVER_CACHE can supply the files listed in sources.sha256. Keep source inputs archived since mirrors can retire packages. Run `python3 driver/test-pmd.py /path/to/completed/build` for the RAM-only test. This test never opens a device or publishes descriptors.
 
 The [Intel hardware 1.7 release notes](https://cdrdv2-public.intel.com/710057/336211_Intel%20QAT%20--%20CE%20RN_rev037.pdf) describe both errata. Changes to DPDK are under BSD-3-Clause and the VPP adapter changes are under Apache-2.0. Original project licenses and notices apply. OpenAI Codex assisted with the changes and validation.
+
+### Matching the R8 reference compiler
+
+The [public image builder](../ci/build.sh) installs the [locked toolchain](../locks/compiler.sha256) before the driver build. It uses GCC 13.3.0-6ubuntu2~24.04.2 and binutils 2.42-4ubuntu2.12. An earlier hosted build with a different Ubuntu GCC revision passed the RAM test but failed the plugin digest. Treat a digest mismatch as a failed reproduction. The compiler version is embedded in the ELF comment section and other sections may also vary. The build keeps the original plugin and ISO digests.
+
+For a separate driver rebuild, after preparing and verifying the compiler directory as in the image builder, run these commands from the repository root in a clean shell.
+
+```bash
+source ci/toolchain.sh /path/to/prepared/cc
+CC=gcc bash driver/rebuild.sh /path/to/kit-with-verified-deps /new/build/directory
+```
+
+A local source rebuild with this toolchain produced the exact plugin tested on both models. Independent hosted source reproduction is pending.
