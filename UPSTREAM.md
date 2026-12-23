@@ -23,3 +23,7 @@ The current downstream package installs systemd drop-ins. No new native VyOS con
 2. Rebase changes individually, dropping fixes already shipped after re-running their regression tests. Never accept an image by only changing its expected digest.
 3. Rebuild the dependency archive, refresh the source and input hashes, and version the package and custom image. Update profile checks, release file names, and the base and output locks together. Use a new input tag to preserve the archived R4 dependencies.
 4. Build each model twice in clean directories, compare the results, then verify the plugin, VM boot and physical hardware. A successful hosted build only confirms the content and reference hashes. Keep the prior working boot image.
+
+## R8 follow-up
+
+The two [DPDK and VPP changes](driver/README.md) are scoped to trusted single-buffer ESP in the isolated profiles. Separate PMD queue and request checks from the VPP mapping adapter before proposing general changes. Preserve non-Edge consumers, multi-segment operations, performance and supported suites. Include the offline descriptor checks, partial enqueue tests and hardware completion evidence. The VFIO denylist stays in place.

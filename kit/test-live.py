@@ -15,7 +15,7 @@ try:
     log+=b'\x00lab-asked';proc.stdin.write(b'\r');proc.stdin.flush()
    if b'login:' in log and time.monotonic()-start>62:break
   if proc.poll()!=None:break
- print('live boot',round(time.monotonic()-start),'s','bytes',len(log),'custom',b'2026.12.22-0014-rolling-edge680-r6' in log,'login',b'login:' in log,'config success',b'Configuration success' in log)
+ print('live boot',round(time.monotonic()-start),'s','bytes',len(log),'custom',b'2026.12.22-0014-rolling-edge680-r8' in log,'login',b'login:' in log,'config success',b'Configuration success' in log)
  import re;print([s[:92] for s in log.decode(errors='replace').splitlines() if re.search(r'Welcome to VyOS|Configuration success|vyos login:|vyos tty|VyOS 2026|Configuration failed',s)][-6:])
  if b'login:' not in log:sys.exit(1)
 finally:

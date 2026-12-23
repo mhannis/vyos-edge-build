@@ -14,6 +14,16 @@ minisign -Vm "$inputs/$base" -P RWSIhkR/dkM2DSaBRniv/bbbAf8hmDqdbOEmgXkf1RxRoxzo
 cp -r kit "$work/kit"
 tar xf "$inputs/deps-r4.tar" -C "$work/kit"
 (cd "$work/kit";sha256sum --strict --quiet -c inputs.sha256)
+# The pinned PMD can also be rebuilt with driver/rebuild.sh.
+if [[ -f "$inputs/edge-pmd-r8.so" ]]; then
+  cp "$inputs/edge-pmd-r8.so" "$work/kit/dpdk_plugin.so"
+elif [[ -f "$repo/driver/edge-pmd-r8.so.xz" ]]; then
+  xz -dc "$repo/driver/edge-pmd-r8.so.xz" >"$work/kit/dpdk_plugin.so"
+else
+  bash "$repo/driver/rebuild.sh" "$work/kit" "$work/pmd"
+  cp "$work/pmd/dpdk_plugin.so" "$work/kit/dpdk_plugin.so"
+fi
+(cd "$work/kit"; sha256sum --strict -c "$repo/driver/plugin.sha256")
 tar xf "$inputs/toolchain-r4.tar" -C "$work"
 (cd "$work/cc-debs"; sha256sum --strict -c "$repo/locks/compiler.sha256")
 mkdir "$work/cc"
@@ -29,8 +39,8 @@ sudo -n bash "$repo/ci/check-image.sh" "$role" "$out"
 dest=$work/release
 mkdir "$dest"
 # The build tree is owned by root and mode 0700. Avoid shell globbing there.
-iso=vyos-2026.12.22-0014-rolling-edge$role-r6-amd64.iso
-deb=vyos-lab-edge-${role}_6.0-1_amd64.deb
+iso=vyos-2026.12.22-0014-rolling-edge$role-r8-amd64.iso
+deb=vyos-lab-edge-${role}_8.0-1_amd64.deb
 stage() {
   sudo -n install -m 0644 -o "$(id -u)" -g "$(id -g)" "$out/$1" "$dest/$2"
 }

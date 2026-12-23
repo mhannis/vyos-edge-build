@@ -1,0 +1,119 @@
+--- a/drivers/crypto/qat/dev/qat_sym_pmd_gen1.c
++++ b/drivers/crypto/qat/dev/qat_sym_pmd_gen1.c
+@@ -851,6 +851,81 @@
+ 	return i;
+ }
+ 
++/* Dedicated Edge ESP profile. The VPP adapter owns packet mappings, while
++ * EAL owns the AAD slots, session descriptors and submission rings. */
++extern int edge_packet_dma(const void *, uint64_t, size_t) __attribute__((weak));
++static uint64_t edge_counts[6];
++uint64_t edge_qat_count(unsigned int index);
++uint64_t edge_qat_count(unsigned int index)
++{
++	return index < RTE_DIM(edge_counts) ?
++		__atomic_load_n(&edge_counts[index], __ATOMIC_RELAXED) : 0;
++}
++
++static inline int
++edge_fail(unsigned int why)
++{
++	__atomic_fetch_add(&edge_counts[why], 1, __ATOMIC_RELAXED);
++	return -EINVAL;
++}
++
++static inline int
++edge_eal_span(const void *va, rte_iova_t iova, size_t n)
++{
++	const struct rte_memseg *ms = rte_mem_virt2memseg(va, NULL);
++	if (!ms || !n || !iova || iova == RTE_BAD_IOVA ||
++			ms->iova == RTE_BAD_IOVA || iova > UINT64_MAX - n)
++		return 0;
++	uintptr_t delta = (uintptr_t)va - (uintptr_t)ms->addr;
++	return delta < ms->len && n <= ms->len - delta && iova >= ms->iova &&
++		iova - ms->iova == delta;
++}
++
++static inline int
++edge_ring(const struct qat_qp *qp, const struct qat_sym_dp_ctx *dc)
++{
++	const struct qat_queue *q = &qp->tx_q;
++	const size_t size = sizeof(struct icp_qat_fw_la_bulk_req);
++	return qp->qat_dev_gen == QAT_GEN2 && q->base_addr && qp->op_cookies &&
++		q->msg_size == size && q->trailz == rte_ctz32(size) &&
++		(uint64_t)q->modulo_mask + 1 == qp->nb_descriptors * size &&
++		rte_is_power_of_2(qp->nb_descriptors) &&
++		dc->tail <= q->modulo_mask && !(dc->tail % size) &&
++		dc->tail == ((q->tail + dc->cached_enqueue * size) & q->modulo_mask) &&
++		(uint32_t)(qp->enqueued - qp->dequeued) < qp->max_inflights &&
++		dc->cached_enqueue < qp->max_inflights - (qp->enqueued - qp->dequeued);
++}
++
++static inline int
++edge_validate(const struct qat_sym_session *ctx, const struct rte_crypto_vec *v,
++	uint16_t nv, union rte_crypto_sym_ofs ofs,
++	const struct rte_crypto_va_iova_ptr *iv,
++	const struct rte_crypto_va_iova_ptr *tag,
++	const struct rte_crypto_va_iova_ptr *aad)
++{
++	if (!ctx || !v || nv != 1 || !v->base || !v->len || v->len > 2048 ||
++			!iv || !iv->va || !tag || !tag->va || !aad || !aad->va ||
++			ofs.raw || ctx->cipher_iv.length != 12 || ctx->digest_length != 16 ||
++			(ctx->aad_len != 8 && ctx->aad_len != 12) ||
++			(ctx->qat_hash_alg != ICP_QAT_HW_AUTH_ALGO_GALOIS_128 &&
++			 ctx->qat_hash_alg != ICP_QAT_HW_AUTH_ALGO_GALOIS_64))
++		return edge_fail(1);
++	if (!edge_packet_dma || !v->iova || v->iova > UINT64_MAX - v->len - 16 ||
++			(uintptr_t)v->base > UINTPTR_MAX - v->len - 16 ||
++			(uintptr_t)tag->va != (uintptr_t)v->base + v->len ||
++			tag->iova != v->iova + v->len ||
++			!edge_packet_dma(v->base, v->iova, v->len + 16) ||
++			!edge_packet_dma(iv->va, iv->iova, 12))
++		return edge_fail(2);
++	size_t cd_bytes = (size_t)ctx->fw_req.cd_pars.u.s.content_desc_params_sz * 8;
++	if (cd_bytes > sizeof(ctx->cd) ||
++			ctx->fw_req.cd_pars.u.s.content_desc_addr != ctx->cd_paddr ||
++			!edge_eal_span(&ctx->cd, ctx->cd_paddr, cd_bytes) ||
++			!edge_eal_span(aad->va, aad->iova, 16))
++		return edge_fail(3);
++	return 0;
++}
++
+ int
+ qat_sym_dp_enqueue_single_aead_gen1(void *qp_data, uint8_t *drv_ctx,
+ 	struct rte_crypto_vec *data, uint16_t n_data_vecs,
+@@ -870,6 +945,11 @@
+ 	int32_t data_len;
+ 	uint32_t tail = dp_ctx->tail;
+ 
++	if (unlikely(!edge_ring(qp, dp_ctx)))
++		return edge_fail(5);
++	if (unlikely(edge_validate(ctx, data, n_data_vecs, ofs, iv, digest, aad)))
++		return -EINVAL;
++
+ 	req = (struct icp_qat_fw_la_bulk_req *)(
+ 		(uint8_t *)tx_queue->base_addr + tail);
+ 	cookie = qp->op_cookies[tail >> tx_queue->trailz];
+@@ -884,6 +964,22 @@
+ 	enqueue_one_aead_job_gen1(ctx, req, iv, digest, aad, ofs,
+ 		(uint32_t)data_len);
+ 
++	/* Recheck the formatted in-place descriptor before advancing the tail. */
++	const struct icp_qat_fw_la_cipher_req_params *cp =
++		(const void *)&req->serv_specif_rqpars;
++	const struct icp_qat_fw_la_auth_req_params *ap =
++		(const void *)((const uint8_t *)cp + ICP_QAT_FW_HASH_REQUEST_PARAMETERS_OFFSET);
++	if (unlikely(req->comn_mid.src_data_addr != data->iova ||
++			req->comn_mid.dest_data_addr != data->iova ||
++			req->comn_mid.src_length != data->len ||
++			req->comn_mid.dst_length != data->len ||
++			cp->cipher_offset || ap->auth_off ||
++			cp->cipher_length != data->len || ap->auth_len != data->len ||
++			ap->auth_res_addr != digest->iova || ap->u1.aad_adr != aad->iova ||
++			ap->u2.aad_sz != 16))
++		return edge_fail(4);
++	__atomic_fetch_add(&edge_counts[0], 1, __ATOMIC_RELAXED);
++
+ 	dp_ctx->tail = tail;
+ 	dp_ctx->cached_enqueue++;
+ 

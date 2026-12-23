@@ -1,0 +1,75 @@
+--- a/src/plugins/dpdk/cryptodev/cryptodev_raw_data_path.c
++++ b/src/plugins/dpdk/cryptodev/cryptodev_raw_data_path.c
+@@ -299,6 +299,7 @@
+   struct rte_crypto_va_iova_ptr iv_vec, digest_vec, aad_vec;
+   u32 last_key_index = ~0;
+   u16 *const enq = &ring->enq_head;
++  u16 first = ring->frames[*enq].enq_elts_head;
+   u16 left_to_enq = frame->n_elts - ring->frames[*enq].enq_elts_head;
+   u16 max_to_enq = clib_min (CRYPTODE_ENQ_MAX, left_to_enq);
+   u8 is_update = 0;
+@@ -442,6 +443,9 @@
+   return;
+ 
+ error_exit:
++  /* Raw enqueue_done has not published this group. Rewind software progress
++   * before failing the group once. Next call installs a fresh raw context. */
++  ring->frames[*enq].enq_elts_head = first;
+   cryptodev_mark_frame_fill_err (frame,
+ 				 ring->frames[*enq].frame_elts_errs_mask,
+ 				 ring->frames[*enq].enq_elts_head, max_to_enq,
+@@ -449,7 +453,7 @@
+   ring->frames[*enq].enq_elts_head += max_to_enq;
+   ring->frames[*enq].deq_elts_tail += max_to_enq;
+   cryptodev_cache_ring_update_enq_head (ring, frame);
+-  cryptodev_reset_ctx (cet);
++  cet->reset_sess = 0;
+   return;
+ }
+ 
+@@ -724,3 +728,45 @@
+ err_handling:
+   return error;
+ }
++
++/* DPDK's EAL cannot look up the externally allocated VPP packet pools.
++ * Compare against the pool page map that the VPP DPDK adapter exports. */
++int edge_packet_dma (const void *ptr, uint64_t iova, size_t len);
++int
++edge_packet_dma (const void *ptr, uint64_t iova, size_t len)
++{
++  vlib_main_t *vm = vlib_get_main ();
++  vlib_buffer_pool_t *bp;
++  vec_foreach (bp, vm->buffer_main->buffer_pools)
++    {
++      vlib_physmem_map_t *m = vlib_physmem_get_map (vm, bp->physmem_map_index);
++      uword off = pointer_to_uword (ptr) - pointer_to_uword (m->base);
++      if (off >= bp->size || m->log2_page_size >= 64)
++        continue;
++      uword page = off >> m->log2_page_size;
++      uword size = 1ULL << m->log2_page_size;
++      uword delta = off & (size - 1);
++      if (!len || page >= m->n_pages || len > size - delta || len > bp->size - off)
++        return 0;
++      if (cryptodev_main.iova_mode == RTE_IOVA_VA)
++        return iova == pointer_to_uword (ptr);
++      return m->page_table && m->page_table[page] &&
++             iova >= m->page_table[page] && iova - m->page_table[page] == delta;
++    }
++  return 0;
++}
++extern uint64_t edge_qat_count (unsigned);
++static clib_error_t *
++edge_pmd_stats (vlib_main_t *vm, unformat_input_t *in, vlib_cli_command_t *cmd)
++{
++  const char *names[] = {"validated", "format", "packet-map", "eal-map",
++                         "descriptor", "ring"};
++  vlib_cli_output (vm, "raw-api %u", cryptodev_main.is_raw_api);
++  for (u32 i = 0; i < ARRAY_LEN (names); ++i)
++    vlib_cli_output (vm, "%s %llu", names[i], edge_qat_count (i));
++  return 0;
++}
++VLIB_CLI_COMMAND (edge_pmd_check, static) = {
++  .path = "show edge qat pmd", .short_help = "show edge qat pmd",
++  .function = edge_pmd_stats,
++};

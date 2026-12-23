@@ -1,0 +1,7 @@
+set -eu
+d=$PWD
+export PYTHONPATH=$d/sys/usr/lib/python3/dist-packages
+export PKG_CONFIG_SYSROOT_DIR=$d/sys PKG_CONFIG_LIBDIR=$d/sys/usr/lib/x86_64-linux-gnu/pkgconfig
+export SOURCE_DATE_EPOCH=1797948000 LC_ALL=C
+export CFLAGS="--sysroot=$d/sys -ffile-prefix-map=$d=/build/edge-qat -march=x86-64-v2 -mtune=generic -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2"
+export LDFLAGS="--sysroot=$d/sys -L$d/sys/usr/lib/x86_64-linux-gnu -L$d/sys/lib/x86_64-linux-gnu"

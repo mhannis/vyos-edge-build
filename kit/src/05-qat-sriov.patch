@@ -21,7 +21,7 @@
  };
 --- /dev/null
 +++ b/src/plugins/linux-cp/lcp_qat.c
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,155 @@
 +/* SPDX-License-Identifier: Apache-2.0
 + * Opt-in Linux QAT bootstrap for dedicated lab PFs. Runs before DPDK EAL.
 + * The Intel PF driver and firmware are started by systemd.
@@ -117,6 +117,7 @@
 +  int id = attr_number (pfd, "device");
 +  if (attr_number (pfd, "vendor") != 0x8086 ||
 +      (id != 0x37c8 && id != 0x19e2) ||
++      link_is (pfd, "driver", id == 0x19e2 ? "c3xxx" : "c6xx") != 1 ||
 +      attr_number (pfd, "sriov_totalvfs") != 16 ||
 +      attr_number (pfd, "sriov_drivers_autoprobe") != 1)
 +    FAIL_QAT ("unexpected PF or SR-IOV configuration");
@@ -132,6 +133,18 @@
 +    }
 +  if (attr_number (pfd, "sriov_numvfs") != 16)
 +    FAIL_QAT ("unexpected VF count");
++  /* Dedicated PF only. Leave unused functions unbound. No detach. */
++  for (i = count; i < 16; i++)
++    {
++      snprintf (link, sizeof link, "virtfn%d", i);
++      int fd = openat (pfd, link, O_DIRECTORY | O_CLOEXEC);
++      if (fd < 0)
++        FAIL_QAT ("missing spare VF");
++      int unused = link_is (fd, "driver", "uio_pci_generic") == 0;
++      close (fd);
++      if (!unused)
++        FAIL_QAT ("dedicated PF required");
++    }
 +  /* Validate the entire selection before binding. Never detach a driver. */
 +  for (i = 0; i < count; i++)
 +    {
@@ -140,7 +153,8 @@
 +      if (link_is (pfd, link, bdf[i]) != 1)
 +        FAIL_QAT ("VF mapping mismatch");
 +      vfd[i] = openat (pfd, link, O_DIRECTORY | O_CLOEXEC);
-+      if (vfd[i] < 0 || attr_number (vfd[i], "vendor") != 0x8086 ||
++      if (vfd[i] < 0 || link_is (vfd[i], "physfn", strrchr (path, '/') + 1) != 1 ||
++          attr_number (vfd[i], "vendor") != 0x8086 ||
 +          attr_number (vfd[i], "device") != id + 1 ||
 +          link_is (vfd[i], "driver", "uio_pci_generic") < 0)
 +        FAIL_QAT ("unexpected VF or driver");

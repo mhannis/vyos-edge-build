@@ -18,7 +18,7 @@ do
   chmod 0700 "$bin" "$d/etc/qatlab"
   cat >"$d/DEBIAN/control" <<EOF
 Package: vyos-lab-edge-$role
-Version: 6.0-1
+Version: 8.0-1
 Section: net
 Priority: optional
 Architecture: amd64
@@ -34,7 +34,7 @@ EOF
     install -m 0644 "$src/wan.cli" "$meta/"
   fi
   install -m 0755 lab-feed "$bin/"
-  install -m 0644 linux_nl_plugin.so "$bin/"
+  install -m 0644 linux_nl_plugin.so "$kit/dpdk_plugin.so" "$bin/"
   install -m 0600 "$src"/{devices.conf,mss.conf,profile} "$bin/"
   install -m 0644 "$src/99-native-lab.conf" "$unit/vpp.service.d/"
   install -m 0644 "$src/99-feed-boot.conf" "$unit/qatlab-ipfeed.timer.d/"
@@ -55,9 +55,9 @@ END
   # Exclude the manifest itself.
   sed -i '/  usr\/share\/native-vpp-lab\/payload.sha256.tmp0$/d' "$meta/payload.sha256.tmp0"
   mv "$meta/payload.sha256.tmp0" "$meta/payload.sha256"
-  dpkg-deb -Zxz --root-owner-group --build "$d" "$here/packages/vyos-lab-edge-${role}_6.0-1_amd64.deb"
+  dpkg-deb -Zxz --root-owner-group --build "$d" "$here/packages/vyos-lab-edge-${role}_8.0-1_amd64.deb"
   testdir=$(mktemp -d -p "$here")
-  dpkg-deb -x "$here/packages/vyos-lab-edge-${role}_6.0-1_amd64.deb" "$testdir"
+  dpkg-deb -x "$here/packages/vyos-lab-edge-${role}_8.0-1_amd64.deb" "$testdir"
   (cd "$testdir";sha256sum --strict --quiet -c usr/share/native-vpp-lab/payload.sha256; test -f etc/systemd/system/timers.target.wants/qatlab-ipfeed.timer)
   test "$(readlink "$testdir/etc/qatlab/identity")" = /config/native-lab/identity
   test "$(readlink "$testdir/etc/qatlab/role")" = /config/native-lab/role

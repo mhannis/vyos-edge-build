@@ -7,7 +7,7 @@ case "$role" in
   3400) module=qat_c62x; worker=2; ports=3; lan=eth6; other=680;;
   *) exit 2;;
 esac
-version=2026.12.22-0014-rolling-edge$role-r6
+version=2026.12.22-0014-rolling-edge$role-r8
 grep -qF "$version" root/opt/vyatta/etc/version
 grep -qF "$version" verified/version.json
 grep -qF "vyos-lab-edge-$role" verified/live/filesystem.packages
@@ -24,7 +24,11 @@ grep -qF "modprobe $module" "$p"
 grep -qF "devices $ports }" "$p"
 grep -qF "outbound-worker $worker tcp-mss4 1398" "$p"
 test "$(grep -c "rx-placement $lan queue .* worker $worker" "$p")" = "$ports"
+grep -qF 'edge qat guard enable' "$p"
+grep -qF 'guard-active 1' "$p"
 grep -qF 'set ipsec async mode on' "$p"
+grep -qF 'show edge qat pmd' "$p"
+cmp ../kit/dpdk_plugin.so "$d/dpdk_plugin.so"
 cmp build/linux_nl_plugin.so "$d/linux_nl_plugin.so"
 cmp build/lab-feed "$d/lab-feed"
 echo "Edge $role package, profiles, feed timer and plugin match"
