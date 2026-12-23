@@ -1,0 +1,42 @@
+--- a/quickassist/qat/drivers/crypto/qat/qat_common/adf_transport.c
++++ b/quickassist/qat/drivers/crypto/qat/qat_common/adf_transport.c
+@@ -757,6 +757,8 @@
+ 	return ret;
+ }
+ 
++static void cleanup_bank(struct adf_etr_bank_data *bank);
++
+ static int adf_init_banks(struct adf_accel_dev *accel_dev)
+ {
+ 	struct adf_etr_data *etr_data;
+@@ -773,8 +775,12 @@
+ 	for (i = 0; i < num_banks; i++) {
+ 		ret = adf_init_bank(accel_dev, &etr_data->banks[i], i,
+ 				    csr_addr);
+-		if (ret)
++		if (ret) {
++			/* The failed bank has already released its own rings. */
++			while (i > 0)
++				cleanup_bank(&etr_data->banks[--i]);
+ 			return ret;
++		}
+ 	}
+ 	return ret;
+ }
+@@ -791,7 +797,7 @@
+  */
+ int adf_init_etr_data(struct adf_accel_dev *accel_dev)
+ {
+-	struct adf_etr_data *etr_data = accel_dev->transport;
++	struct adf_etr_data *etr_data;
+ 	int ret = 0;
+ 
+ 	if (adf_devmgr_in_reset(accel_dev))
+@@ -808,6 +814,7 @@
+ 	return 0;
+ 
+ err_bank_all:
++	etr_data = accel_dev->transport;
+ 	debugfs_remove(etr_data->debug);
+ 	kfree(etr_data->banks);
+ 	kfree(etr_data);

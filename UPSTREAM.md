@@ -27,3 +27,7 @@ The current downstream package installs systemd drop-ins. No new native VyOS con
 ## R8 follow-up
 
 The two [DPDK and VPP changes](driver/README.md) are scoped to trusted single-buffer ESP in the isolated profiles. Separate PMD queue and request checks from the VPP mapping adapter before proposing general changes. Preserve non-Edge consumers, multi-segment operations, performance and supported suites. Include the offline descriptor checks, partial enqueue tests and hardware completion evidence. The VFIO denylist stays in place.
+
+## R9 follow-up
+
+Submit DPDK queue allocation cleanup separately from the Edge-specific validation counters. The [lifecycle fixtures](driver/test-queue.py) check creation failures, borrowed resources and the setup callback. The [Intel Linux transport candidate](review/qat-4.28) is independent work for the external driver source. It is excluded from the ISO, requires kernel qualification and has not been sent upstream.
