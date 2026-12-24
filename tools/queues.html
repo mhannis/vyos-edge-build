@@ -19,18 +19,18 @@ hr{border:0;border-bottom:1px solid #dfebef;margin:16px 0}footer{margin-top:18px
 <main>
 <header><small>EDGE ROUTER LAB &nbsp; / &nbsp; VPP + DPDK</small>
 <h1>How many queues, and how deep?</h1>
-<p>Explore the lab settings locally. This page never connects to a router or applies changes.</p></header>
+<p>Explore the R16 lab settings locally. This page never connects to a router or applies changes.</p></header>
 <div class="toolbar">
 <label>Router<select id="model"><option value="a">680 A</option><option value="b">680 B</option><option value="hub">3400</option></select></label>
 <label>WAN RX depth<select id="rx"></select></label>
-<label>LAN RX and TX depth<select id="lan"></select></label>
+<label>LAN RX depth<select id="lan"></select></label>
 <button id="reset">Tested values</button>
 </div>
 <div class="grid">
 <section>
 <h2 id="counts"></h2>
 <p id="why"></p>
-<table><thead><tr><th>WAN receive</th><th>VPP thread</th><th>Transmit per port</th></tr></thead><tbody id="map"></tbody></table>
+<table><thead><tr><th>WAN RX queue</th><th>RX worker</th><th>Sender / TX queue</th></tr></thead><tbody id="map"></tbody></table>
 <p id="placement" class="muted"></p>
 </section>
 <section aria-live="polite">
@@ -43,29 +43,32 @@ hr{border:0;border-bottom:1px solid #dfebef;margin:16px 0}footer{margin-top:18px
 </section></div>
 <footer class="muted"><b>What to measure</b> &nbsp; Check receive misses, TX failures, free buffers, tunnel packet gaps, loaded p99 and TCP retries together. A single encrypted flow can stay on one worker.</footer>
 <details class="muted"><summary>Calculation and assumptions</summary>
-<p>Each port uses one RX queue per worker and one TX queue per VPP thread. WAN TX stays at 8,192. The calculated pool is 2.5 times the total descriptor count plus the per-thread cache allowance inside that multiplier. Each thread contributes 256 cache entries. Minimum 16,384 buffers. Estimated memory uses a 2,496-byte buffer stride. Actual allocation also depends on rounding, rings and other consumers.</p>
-<p>Uncommitted hugepages are a snapshot, using free minus reserved pages at 2 MiB each. The 680 samples were taken after the WAN changes. The hub sample uses the original WAN settings. The dropdown lists comparison depths, including values that have not been tested. A positive margin alone does not establish that a router will start.</p>
+<p>RX count equals the worker count, but several queues can use the same worker. Each VPP thread has a TX queue. WAN TX stays at 8,192 and LAN TX stays at 1,024. The calculated pool is 2.5 times the total descriptor count plus the per-thread cache allowance inside that multiplier. Each thread contributes 256 cache entries. Minimum 16,384 buffers. Estimated memory uses a 2,496-byte buffer stride. Actual allocation also depends on rounding, rings and other consumers.</p>
+<p>R16 reserves 4 GiB on each 680 and 6 GiB on the 3400. Measure live free and reserved pages separately. Alternative depths are estimates, and memory alone cannot establish safe startup or predict latency.</p>
 </details>
 </main>
 <script>
 const el=id=>document.getElementById(id), fmt=n=>n.toLocaleString('en-US');
-function budget(w,rx,lan){return Math.max(16384,Math.floor(2.5*(w*(rx+lan)+(w+1)*(8192+lan+256))))}
+function budget(w,rx,lan){return Math.max(16384,Math.floor(2.5*(w*(rx+lan)+(w+1)*(8192+1024+256))))}
 function show(){
  const m=el('model').value, hub=m==='hub',w=hub?3:4,r=+el('rx').value,l=+el('lan').value;
- const base=budget(w,8192,1024),n=budget(w,r,l),delta=(n-base)*2496/1048576;
- const free={a:348,b:348,hub:318}[m];
+ const base=budget(w,8192,4096),n=budget(w,r,l),delta=(n-base)*2496/1048576;
+
  el('counts').textContent=w+' RX queues and '+(w+1)+' TX queues';
  el('why').textContent=w+' forwarding workers receive and transmit. The main thread has its own transmit queue for control traffic.';
  const t=el('map');t.replaceChildren();
- for(let i=0;i<=w;i++){const tr=t.insertRow();for(const x of [i?'RX '+(i-1):'None',i?'Worker '+(i-1):'Main','TX '+i])tr.insertCell().textContent=x}
- el('placement').textContent='The LAN has '+w+' receive queues. All are assigned to worker '+(hub?2:0)+' to keep outbound encryption on the same core.';
+ for(let i=0;i<=w;i++){
+  const tr=t.insertRow();
+  for(const x of [i<w?'RX '+i:'-',i<w?'Worker '+(hub?i:2):'-',(i?'Worker '+(i-1):'Main')+' / TX '+i])tr.insertCell().textContent=x
+ }
+ el('placement').textContent=(hub?'LAN queues 0-2 use workers 2, 1, 2.':'All LAN queues use worker 0. All WAN queues use worker 2.')+' Read the TX column independently. Any receiving worker can transmit on its own TX queue.';
  el('pool').textContent=fmt(n);el('extra').textContent=(delta>0?'+':'')+delta.toFixed(1)+' MiB';
  const a=el('status');a.className=delta>0?'warn':'';
- a.textContent='Snapshot of free hugepage memory after reservations is '+free+' MiB. '+(delta>free?'This estimate exceeds it by '+(delta-free).toFixed(1)+' MiB before other costs.':'Estimated remaining headroom is '+(free-delta).toFixed(1)+' MiB before other costs.');
+ a.textContent=(hub?'6 GiB hugepages. Observed pool at tested depths 187,143.':'4 GiB hugepages. Observed pool at tested depths 241,691.')+' LAN TX stays at 1,024. Measure available memory, misses and delay under load.';
  el('burst').textContent='One full WAN RX queue of '+fmt(r)+' slots holds about '+(r*1500*8/1e7).toFixed(2)+' ms of incoming traffic. An empty queue adds no wait for these packets.';
 }
 function reset(){
- for(const k of ['rx','lan']){const s=el(k);s.replaceChildren();for(let n=1024;n<=(el('model').value==='hub'?32768:8192);n*=2)s.add(new Option(fmt(n),n));s.value=k==='rx'?8192:1024}
+ for(const k of ['rx','lan']){const s=el(k);s.replaceChildren();for(let n=1024;n<=(el('model').value==='hub'?32768:8192);n*=2)s.add(new Option(fmt(n),n));s.value=k==='rx'?8192:4096}
  show()
 }
 el('model').onchange=el('reset').onclick=reset;el('rx').onchange=el('lan').onchange=show;reset()
