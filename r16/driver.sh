@@ -25,5 +25,5 @@ fi
 if [[ -n ${EDGE_R16_OVERLAY:-} ]]; then
   sha256sum --strict -c "$EDGE_R16_OVERLAY/$role.plugin"
 else
-  sha256sum dpdk_plugin.so
+  sha256sum --strict -c "$r/locks/$role.plugin"
 fi

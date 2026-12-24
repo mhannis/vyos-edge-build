@@ -15,11 +15,13 @@ locks=$repo/r16/locks
 if [[ -n ${EDGE_R16_OVERLAY:-} ]]; then
   # Optional offline build inputs must never enter a public Actions job.
   [[ ${GITHUB_ACTIONS:-} != true || ${EDGE_PRIVATE_REPOSITORY:-} == true ]] || exit 2
-  export EDGE_R16_OVERLAY=$(realpath "$EDGE_R16_OVERLAY")
+  EDGE_R16_OVERLAY=$(realpath "$EDGE_R16_OVERLAY")
+  export EDGE_R16_OVERLAY
   locks=$EDGE_R16_OVERLAY
   version=r16
   test -f "$locks/$role.sha256"
 fi
+test "$(wc -l <"$locks/$role.sha256")" = 7
 echo "Verifying $role $version inputs"
 (cd "$inputs"; sha256sum --strict -c "$repo/locks/inputs.sha256")
 minisign -Vm "$inputs/$base" -P RWSIhkR/dkM2DSaBRniv/bbbAf8hmDqdbOEmgXkf1RxRoxzodgKcDyGq
@@ -41,11 +43,7 @@ out=$work/output
 sudo -n env "PATH=$work/cc/bin:/usr/sbin:/usr/bin:/sbin:/bin" bash "$work/kit/build.sh" "$role" "$inputs/$base" "$out"
 sudo -n bash "$repo/ci/check-image.sh" "$role" "$out" "$version"
 sudo -n bash -c 'cd "$1"; test "$(wc -l <results.sha256)" = 7; sha256sum --strict -c results.sha256' _ "$out"
-if [[ -f "$locks/$role.sha256" ]]; then
-  sudo -n diff -u "$locks/$role.sha256" "$out/results.sha256"
-else
-  echo "::notice::Initial public digest collection. Independent verification pending."
-fi
+sudo -n diff -u "$locks/$role.sha256" "$out/results.sha256"
 dest=$work/release
 mkdir "$dest"
 stage() {
