@@ -1,0 +1,12 @@
+--- a/src/plugins/linux-cp/lcp_interface.c
++++ b/src/plugins/linux-cp/lcp_interface.c
+@@ -278,5 +278,8 @@
+   lip_db_by_host[host_sw_if_index] = lipi;
+
+-  if (clib_strcmp ((char *) ns, (char *) lcp_get_default_ns ()) == 0)
++  /* NULL on both sides denotes the process network namespace. */
++  u8 *default_ns = lcp_get_default_ns ();
++  if (ns == default_ns ||
++      (ns && default_ns && !clib_strcmp ((char *) ns, (char *) default_ns)))
+     {
+       hash_set (lip_db_by_vif, host_index, lipi);

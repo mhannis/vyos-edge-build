@@ -1,31 +1,43 @@
-name: Reproduce Edge images
+name: Reproduce R16 Edge images
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/reproduce.yml', 'ci/**', 'r16/**', 'driver/**', 'kit/**', 'locks/**', 'tools/fetch-inputs.sh']
 permissions:
   contents: read
 jobs:
-  reproduce:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        role: ['680','3400']
+        role: ['680', '3400']
+    env:
+      EDGE_JOBS: '3'
+      MODEL: ${{ matrix.role }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Install tools
+      - name: Install isolated build prerequisites
         run: |
           sudo apt-get -qq update
           sudo apt-get -y --no-install-recommends install minisign xorriso squashfs-tools build-essential xz-utils rsync meson ninja-build pkg-config python3-pip
-      - name: Reconstruct locked artifacts from public sources
+      - name: Reconstruct pinned inputs from public sources
         run: bash tools/fetch-inputs.sh "$RUNNER_TEMP/base"
-      - name: Build and check image
-        run: bash ci/build.sh "${{ matrix.role }}" "$RUNNER_TEMP/base" "$RUNNER_TEMP/image"
-      - name: Report hashes only
+      - name: Compile and verify the public ISO
         run: |
-          echo "### Edge ${{ matrix.role }}" >> "$GITHUB_STEP_SUMMARY"
-          echo '~~~' >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/image/release/"*.manifest >> "$GITHUB_STEP_SUMMARY"
-          echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          unset EDGE_R16_OVERLAY EDGE_PRIVATE_REPOSITORY
+          bash ci/build.sh "$MODEL" "$RUNNER_TEMP/base" "$RUNNER_TEMP/image"
+      - name: Report only the verified digests
+        run: |
+          cd "$RUNNER_TEMP/image/release"
+          {
+            echo "### Edge $MODEL R16 public build"
+            echo '~~~'
+            cat "edge$MODEL.manifest"
+            sha256sum tuning.cli
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"

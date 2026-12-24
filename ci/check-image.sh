@@ -7,7 +7,8 @@ case "$role" in
   3400) module=qat_c62x; worker=2; ports=3; lan=eth6; other=680;;
   *) exit 2;;
 esac
-version=2026.12.22-0014-rolling-edge$role-r9
+flavor=${3:?release flavor}
+version=2026.12.22-0014-rolling-edge$role-$flavor
 grep -qF "$version" root/opt/vyatta/etc/version
 grep -qF "$version" verified/version.json
 grep -qF "vyos-lab-edge-$role" verified/live/filesystem.packages
@@ -41,3 +42,24 @@ if [[ "$role" == 3400 ]]; then
 else
   test ! -e root/usr/share/native-vpp-lab/wan.cli
 fi
+
+cmp build/liblcp.so.25.10.0 "$d/liblcp.so.25.10.0"
+cmp build/qat-ready "$d/qat-ready"
+test -x "$d/qat-ready"
+grep -qxF "ExecStartPre=/var/lib/native-vpp-r2/qat-ready $role" "$p"
+grep -qxF 'BindReadOnlyPaths=/var/lib/native-vpp-r2/liblcp.so.25.10.0:/usr/lib/x86_64-linux-gnu/liblcp.so.25.10.0' "$p"
+if [[ $role == 680 ]]; then
+  grep -qF 'inbound-worker 2 outbound-worker 0' "$p"
+  test "$(grep -c 'rx-placement eth4 queue .* worker 2' "$p")" = 4
+  cmp ../kit/src/680/placement.awk root/usr/share/native-vpp-lab/placement.awk
+else
+  grep -qF 'rx-placement eth6 queue 1 worker 1' "$p"
+fi
+if [[ $flavor == r16-public ]]; then
+  cmp ../kit/src/"$role"/tuning.cli root/usr/share/native-vpp-lab/tuning.cli
+  test "$(wc -l <root/usr/share/native-vpp-lab/tuning.cli)" = 10
+fi
+test ! -e root/config/native-lab
+test ! -e root/etc/qatlab/steering.conf
+test -z "$(find root/etc/qatlab -type f -print -quit)"
+echo "Verified R16 model, library, readiness, queue placement and configuration isolation"

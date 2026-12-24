@@ -1,0 +1,59 @@
+--- a/src/plugins/linux-cp/lcp_ipsec.c
++++ b/src/plugins/linux-cp/lcp_ipsec.c
+@@ -23,2 +23,44 @@
+ static u16 xfrm_mss4;
++
++/* Bind by outer IPv4 peer, independent of arrival order, SPI and reqid. */
++typedef struct
++{
++  ip4_address_t addr;
++  u32 rx, tx;
++} xfrm_peer_t;
++
++static xfrm_peer_t *xfrm_peers;
++
++static clib_error_t *
++xfrm_peers_parse (vlib_main_t *vm, unformat_input_t *in)
++{
++  while (unformat_check_input (in) != UNFORMAT_END_OF_INPUT)
++    {
++      xfrm_peer_t peer, *p;
++      if (!unformat (in, "peer %U rx %u tx %u", unformat_ip4_address,
++                     &peer.addr, &peer.rx, &peer.tx) ||
++          !peer.addr.as_u32 || peer.rx >= vlib_num_workers () ||
++          peer.tx >= vlib_num_workers ())
++        return clib_error_return (0, "invalid XFRM peer or worker");
++      vec_foreach (p, xfrm_peers)
++        if (peer.addr.as_u32 == p->addr.as_u32)
++          return clib_error_return (0, "duplicate XFRM peer");
++      vec_add1 (xfrm_peers, peer);
++    }
++  return NULL;
++}
++VLIB_CONFIG_FUNCTION (xfrm_peers_parse, "linux-xfrm-peers");
++
++static u32
++xfrm_owner (int is_ip6, int outbound, const ip_address_t *remote)
++{
++  xfrm_peer_t *peer;
++  if (!is_ip6)
++    {
++      vec_foreach (peer, xfrm_peers)
++        if (peer->addr.as_u32 == remote->ip.ip4.as_u32)
++          return outbound ? peer->tx : peer->rx;
++    }
++  return outbound ? xfrm_worker : ~0u;
++}
+ static __typeof__ (&mssc_enable_disable) xfrm_clamp;
+@@ -1403,6 +1445,7 @@
+     }
+-  if (dir && IS_ROUTE_MODE_ENABLED && xfrm_worker != ~0u &&
+-      ipsec_sa_bind (id, xfrm_worker, true))
+-    {
+-      NL_XFRM_ERR ("Cannot assign outbound worker");
++  u32 owner = xfrm_owner (is_ipv6, dir, dir ? &daddr : &saddr);
++  if (IS_ROUTE_MODE_ENABLED && owner != ~0u &&
++      ipsec_sa_bind (id, owner, true))
++    {
++      NL_XFRM_ERR ("Cannot assign XFRM worker");
+       ipsec_sa_unlock (sai);

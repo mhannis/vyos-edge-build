@@ -1,0 +1,11 @@
+--- a/src/plugins/linux-cp/lcp_ipsec.c
++++ b/src/plugins/linux-cp/lcp_ipsec.c
+@@ -1873,5 +1873,6 @@
+           ipsec_tun_protect_t *itp = lcp_xfrm_protection (life->tun_sw_if_idx);
+-          if (itp && ipsec_sa_get (itp->itp_out_sa)->id != sa_id)
++          if (itp && xfrm_owner (daddr.version == AF_IP6, 1, &daddr) == ~0u &&
++              ipsec_sa_get (itp->itp_out_sa)->id != sa_id)
+             {
+-              /* Retain the queue affinity of the retiring outbound SA. */
++              /* Inherit only if neither a peer nor a default pins this SA. */
+               ipsec_sa_outb_rt_t *rt = ipsec_sa_get_outb_rt_by_index (itp->itp_out_sa);

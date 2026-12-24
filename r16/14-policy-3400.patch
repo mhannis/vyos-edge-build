@@ -1,0 +1,55 @@
+--- a/src/plugins/linux-cp/lcp_ipsec.c
++++ b/src/plugins/linux-cp/lcp_ipsec.c
+@@ -1857,33 +1967,31 @@
+ 
+   if (IS_ROUTE_MODE_ENABLED)
+     {
+-      if (nm->interface_type != NL_INTERFACE_TYPE_IPIP && spi)
++      if (nm->interface_type != NL_INTERFACE_TYPE_IPIP)
+         {
+-          uword *p = hash_get (lifetime_by_sa_id, sa_id);
+-          ipsec_sa_t *out = get_sa_by_sa_id (sa_id);
+-          if (!p || !out || out->spi != spi ||
+-              ipsec_sa_is_set_IS_INBOUND (out))
++          u32 reqid = xfrmnl_user_tmpl_get_reqid (u_tmpl);
++          int protocol = xfrmnl_user_tmpl_get_proto (u_tmpl);
++          u32 index = ~0;
++          u8 *name = format (NULL, "ipsec%d", reqid);
++          lcp_xfrm_is_ipsec_intf_exist (name, &index);
++          vec_free (name);
++          if (index == ~0 || (protocol != IPPROTO_ESP && protocol != IPPROTO_AH))
+             return;
+-          sa_life_limits_t *life = (sa_life_limits_t *) p[0];
+-          if (life->reqid != xfrmnl_user_tmpl_get_reqid (u_tmpl) ||
+-              life->tun_sw_if_idx == ~0 ||
+-              ip_address_cmp (&out->tunnel.t_src, &saddr) != 0 ||
+-              ip_address_cmp (&out->tunnel.t_dst, &daddr) != 0)
++          ipsec_tun_protect_t *itp = lcp_xfrm_protection (index);
++          ipsec_sa_t *active = itp ? ipsec_sa_get (itp->itp_out_sa) : NULL;
++          ipsec_sa_t *out = lcp_xfrm_select_out (
++            index, reqid, &saddr, &daddr,
++            protocol == IPPROTO_ESP ? IPSEC_PROTOCOL_ESP : IPSEC_PROTOCOL_AH,
++            spi, active, NULL);
++          if (!out)
+             return;
+-          ipsec_tun_protect_t *itp = lcp_xfrm_protection (life->tun_sw_if_idx);
+-          if (itp && xfrm_owner (daddr.version == AF_IP6, 1, &daddr) == ~0u &&
+-              ipsec_sa_get (itp->itp_out_sa)->id != sa_id)
+-            {
+-              /* Inherit only if neither a peer nor a default pins this SA. */
+-              ipsec_sa_outb_rt_t *rt = ipsec_sa_get_outb_rt_by_index (itp->itp_out_sa);
+-              if (rt && rt->thread_index > 0 && rt->thread_index <= vlib_num_workers ())
+-                ipsec_sa_bind (sa_id, rt->thread_index - 1, true);
+-            }
+-          if (lcp_xfrm_bind_inputs (life->tun_sw_if_idx, out, life->reqid, NULL))
++          if (lcp_xfrm_activate_out (index, reqid, out, active))
+             {
+-              NL_XFRM_ERR ("Could not activate outbound policy for SA %x", sa_id);
++              NL_XFRM_ERR ("Could not activate outbound SA %x", out->id);
+               return;
+             }
++          hash_unset (withdrawn_by_sw_if_index, index);
++          sa_id = out->id;
+         }
+       if (!lcp_xfrm_prefix_resolves_to_local (&sel_saddr.ip, sel_saddr_prefix,
+ 					      is_ipv6) &&

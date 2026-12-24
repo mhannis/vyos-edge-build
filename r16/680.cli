@@ -1,0 +1,10 @@
+set system option kernel cpu isolate-cpus '8-15'
+set system option kernel memory hugepage-size 2M hugepage-count '2048'
+set vpp settings allow-unsupported-nics
+set vpp settings interface eth4 num-rx-desc '8192'
+set vpp settings interface eth4 num-rx-queues '4'
+set vpp settings interface eth4 num-tx-desc '8192'
+set vpp settings interface eth5 num-rx-desc '4096'
+set vpp settings interface eth5 num-rx-queues '4'
+set vpp settings ipsec-acceleration
+set vpp settings resource-allocation cpu-cores '5'

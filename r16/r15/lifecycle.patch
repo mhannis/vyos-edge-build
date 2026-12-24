@@ -1,0 +1,114 @@
+--- a/steer.h
++++ b/steer.h
+@@ -6,7 +6,7 @@
+   u8 *name;
+   ip4_address_t peer, local;
+   u32 prefix, queue;
+-  u8 nat_t;
++  u8 nat_t, uncertain;
+   struct rte_flow *handle;
+ } edge_rx_t;
+ static edge_rx_t *edge_rules;
+@@ -106,16 +106,41 @@
+         continue;
+       struct rte_flow_error err = {0};
+       if (rte_flow_destroy (xd->port_id, r->handle, &err))
+-        dpdk_log_warn ("RX steering destroy failed on port %u", xd->port_id);
+-      else
++        {
++          r->uncertain = 1;
++          dpdk_log_warn ("RX steering destroy failed on port %u, queue %u",
++                         xd->port_id, r->queue);
++        }
++      /* Never retry an ambiguous handle or report it as installed. */
++      r->handle = 0;
++    }
++}
++
++/* mlx5 invalidates every flow on a successful device stop. A failed
++ * stop is not a clean generation boundary. Require a confirmed stop
++ * before attempting new rules on an uncertain port. */
++static void
++edge_rx_stopped (dpdk_device_t *xd, int status)
++{
++  edge_rx_t *r;
++  vec_foreach (r, edge_rules)
++    if (vec_is_equal (xd->name, r->name))
++      {
+         r->handle = 0;
+-    }
++        r->uncertain = status != 0;
++      }
+ }
+
+ static void
+ edge_rx_start (dpdk_device_t *xd)
+ {
+   edge_rx_t *r;
++  vec_foreach (r, edge_rules)
++    if (vec_is_equal (xd->name, r->name) && r->uncertain)
++      {
++        dpdk_log_warn ("RX steering needs a clean stop on port %u", xd->port_id);
++        return;
++      }
+   vec_foreach (r, edge_rules)
+     if (vec_is_equal (xd->name, r->name) && !r->handle && edge_rx_add (xd, r))
+       {
+@@ -125,6 +150,18 @@
+       }
+ }
+
++/* Called only after the PMD accepted a primary MAC change. Down ports
++ * will use the new address on start. No state is shared with other ports. */
++void edge_rx_mac_changed (dpdk_device_t *xd);
++void
++edge_rx_mac_changed (dpdk_device_t *xd)
++{
++  if (!(xd->flags & DPDK_DEVICE_FLAG_ADMIN_UP))
++    return;
++  edge_rx_stop (xd);
++  edge_rx_start (xd);
++}
++
+ static clib_error_t *
+ edge_rx_show (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+ {
+@@ -132,6 +169,7 @@
+   vec_foreach (r, edge_rules)
+     vlib_cli_output (vm, "%v %s queue %u %s", r->name,
+                      r->nat_t ? "nat-t" : "dst", r->queue,
++                     r->uncertain ? "needs-port-reset" :
+                      r->handle ? "installed" : "inactive");
+   return 0;
+ }
+--- a/common.c
++++ b/common.c
+@@ -456,7 +456,10 @@
+
+   edge_rx_stop (xd);
+   rte_eth_allmulticast_disable (xd->port_id);
+-  rte_eth_dev_stop (xd->port_id);
++  int stop_rc = rte_eth_dev_stop (xd->port_id);
++  edge_rx_stopped (xd, stop_rc);
++  if (stop_rc)
++    dpdk_log_warn ("Port %u stop failed (%d)", xd->port_id, stop_rc);
+   clib_memset (&xd->link, 0, sizeof (struct rte_eth_link));
+
+   dpdk_log_info ("Interface %U stopped", format_dpdk_device_name,
+--- a/device.c
++++ b/device.c
+@@ -65,4 +65,6 @@
+ }
+
++extern void edge_rx_mac_changed (dpdk_device_t *xd);
++
+ static clib_error_t *
+ dpdk_set_mac_address (vnet_hw_interface_t * hi,
+@@ -82,6 +84,7 @@
+     {
+       vec_reset_length (xd->default_mac_address);
+       vec_add (xd->default_mac_address, address, sizeof (mac_address_t));
++      edge_rx_mac_changed (xd);
+       return NULL;
+     }
+ }

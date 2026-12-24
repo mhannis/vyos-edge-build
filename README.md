@@ -2,9 +2,9 @@
 
 **R16 hardware results** | [Tuning guide](TUNING.md) | [Download PDF](docs/Edge-R16-Tuning.pdf) | [Six measurements](docs/r16-results.csv) | [Queue calculator](tools/queues.html)
 
-The measured R16 images include later native changes. The source and workflow below remain pinned to R9. See the [R9 guide](TUNING-R9.md) when reproducing that snapshot. Open the calculator locally to compare R16 queue depths.
+**R16 public preview.** The public workflow builds two unsigned validation images. The hardware tests used a full R16 build with two additional changes under private review. Public CI has no access to them. Do not deploy the preview or use it to reproduce the hardware performance figures. See the [R9 guide](TUNING-R9.md) when reproducing that snapshot. Open the calculator locally to compare R16 queue depths.
 
-Source snapshot of the R9 lab builds for the Edge 680 (Intel X553 and C3xxx QAT) and Edge 3400 (ConnectX-4 Lx and C62x QAT). Independent downstream work. These are experimental settings for prepared lab routers. There is no official endorsement, hardware qualification or automatic deployment.
+R16 build profiles for the Edge 680 (Intel X553 and C3xxx QAT) and Edge 3400 (ConnectX-4 Lx and C62x QAT). Independent downstream work. These are experimental settings for prepared lab routers. There is no official endorsement, hardware qualification or automatic deployment.
 
 | Source | Function |
 |---|---|
@@ -13,7 +13,7 @@ Source snapshot of the R9 lab builds for the Edge 680 (Intel X553 and C3xxx QAT)
 | [Qualification](https://github.com/mhannis/vyos-lab) | Isolated VPP, KVM and XFRM tests |
 | [Upstream plan](UPSTREAM.md) | Mapping from experimental changes to maintainable patches, starting with [PR 74](https://github.com/vyos/vyos-vpp-patches/pull/74) |
 
-The source is shared separately from the private build and binary archive. The two [workflow examples](workflow-examples) are disabled here. They show how the private build runs one job per target, verifies the model-specific package and hash manifests, then publishes the pair together. The R9 image is a remix of a signed official base. The result is unsigned. No ISO, firmware, vendor archive or lab inventory is hosted in this repository.
+The source is shared separately from the private build and binary archive. The two [workflow examples](workflow-examples) are disabled here. They show how the private build runs one job per target, verifies the model-specific package and hash manifests, then publishes the pair together. The R16 public image is a remix of a signed official base. The result is unsigned. No ISO, firmware, vendor archive or lab inventory is hosted in this repository.
 
 ## What is required
 
@@ -53,7 +53,7 @@ The driver build requires Meson, Ninja, pkg-config and Python pip in addition to
 - The image patches the two pinned VyOS commands at assembly. In the prepared LABLAN input-only profile the existing ACL command invokes the compiled Go client in the same apply operation. An initially empty binding gets a temporary dual-stack deny guard. The client validates the base, verifies new pages and switches the full input list together. An invalid feed with no accepted snapshot leaves the guard attached and reports an error. The timer refreshes every five minutes. Check with `sudo /var/lib/native-vpp-r2/lab-feed check` and inspect `/run/qatlab/ipfeed-state.json`. This does not cover traffic before ACL configuration starts, explicit interface removal, other tag layouts or independent API writers.
 - Stop services writing to the configuration tree, including the management database, before adding an image. R5 ordinary unencrypted image adds use numeric IDs, physical symlinks, hard links, ACLs and extended attributes with a dry checksum comparison. A live database marker or a nonempty destination aborts the copy. An older running image still uses its own installer. For a first upgrade from R4, use the verified R5 installer from the matching extracted root on the pinned base or independently reconcile the staged metadata before reboot. Check application data, services and boot selection before resuming testing.
 
-The source archive and compiler retain their R4 input names because the base dependencies are unchanged. ISO output and package versions are R9 and 9.0-1. OpenAI Codex assisted with these changes and tests.
+The source archive and compiler retain their R4 input names because the base dependencies are unchanged. Public output and package versions are r16-public and 16.0~public1-1. OpenAI Codex assisted with these changes and tests.
 
 ## R6 receive and rekey changes
 

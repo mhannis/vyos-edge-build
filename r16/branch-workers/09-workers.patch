@@ -1,0 +1,44 @@
+--- a/src/plugins/linux-cp/lcp_ipsec.c
++++ b/src/plugins/linux-cp/lcp_ipsec.c
+@@ -22,3 +22,4 @@
+ static u32 xfrm_worker = ~0u;
++static u32 xfrm_inbound_worker = ~0u;
+ static u16 xfrm_mss4;
+ static __typeof__ (&mssc_enable_disable) xfrm_clamp;
+@@ -34,4 +35,9 @@
+           if (xfrm_worker >= vlib_num_workers ())
+             return clib_error_return (0, "invalid outbound worker");
++        }
++      else if (unformat (input, "inbound-worker %u", &xfrm_inbound_worker))
++        {
++          if (xfrm_inbound_worker >= vlib_num_workers ())
++            return clib_error_return (0, "invalid inbound worker");
+         }
+       else if (unformat (input, "tcp-mss4 %u", &mss))
+@@ -1382,8 +1388,11 @@
+       goto error;
+     }
+-  if (dir && IS_ROUTE_MODE_ENABLED && xfrm_worker != ~0u &&
+-      ipsec_sa_bind (id, xfrm_worker, true))
+-    {
+-      NL_XFRM_ERR ("Cannot assign outbound worker");
++  /* Pin every route-mode SA before publishing it, including overlapping
++   * generations during rekey. Unconfigured directions keep VPP defaults. */
++  const u32 owner = dir ? xfrm_worker : xfrm_inbound_worker;
++  if (IS_ROUTE_MODE_ENABLED && owner != ~0u &&
++      ipsec_sa_bind (id, owner, true))
++    {
++      NL_XFRM_ERR ("Cannot assign XFRM worker");
+       ipsec_sa_unlock (sai);
+       goto error;
+@@ -1829,7 +1838,8 @@
+             return;
+           ipsec_tun_protect_t *itp = lcp_xfrm_protection (life->tun_sw_if_idx);
+-          if (itp && ipsec_sa_get (itp->itp_out_sa)->id != sa_id)
++          if (xfrm_worker == ~0u && itp &&
++              ipsec_sa_get (itp->itp_out_sa)->id != sa_id)
+             {
+-              /* Retain the queue affinity of the retiring outbound SA. */
++              /* Inherit only when the administrator did not pin outbound. */
+               ipsec_sa_outb_rt_t *rt = ipsec_sa_get_outb_rt_by_index (itp->itp_out_sa);
+               if (rt && rt->thread_index > 0 && rt->thread_index <= vlib_num_workers ())

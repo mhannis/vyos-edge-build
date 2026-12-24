@@ -1,0 +1,29 @@
+--- a/src/plugins/linux-cp/lcp_xfrm_nl.c
++++ b/src/plugins/linux-cp/lcp_xfrm_nl.c
+@@ -532,5 +532,5 @@
+ {
+   u32 buf_size, batch_size, batch_delay_ms;
+-  char *tunnel_name = NULL;
++  u8 *tunnel_name = NULL;
+
+   while (unformat_check_input (input) != UNFORMAT_END_OF_INPUT)
+@@ -544,9 +544,15 @@
+       else if (unformat (input, "nl-batch-delay-ms %u", &batch_delay_ms))
+ 	lcp_xfrm_nl_set_batch_delay (batch_delay_ms);
+-      else if (unformat (input, "interface %s", tunnel_name))
+-	{
+-	  if (!clib_strcmp (tunnel_name, "ipsec"))
++      else if (unformat (input, "interface %s", &tunnel_name))
++	{
++	  if (!clib_strcmp ((char *) tunnel_name, "ipsec"))
+ 	    nm->interface_type = NL_INTERFACE_TYPE_IPSEC;
+-
++	  else if (!clib_strcmp ((char *) tunnel_name, "ipip"))
++	    nm->interface_type = NL_INTERFACE_TYPE_IPIP;
++	  else
++	    {
++	      vec_free (tunnel_name);
++	      return clib_error_return (0, "expected interface ipsec or ipip");
++	    }
+ 	  vec_free (tunnel_name);
+ 	}
