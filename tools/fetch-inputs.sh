@@ -9,7 +9,6 @@ mkdir -p "$dest"
 cd "$dest"
 mkdir -p cc-debs deps
 ubuntu=https://archive.ubuntu.com/ubuntu/pool/main
-vyos=https://packages.vyos.net/repositories/rolling/pool/main/v/vpp
 base=2026.12.22-0014-rolling
 iso=vyos-$base-generic-amd64.iso
 taropts=(--sort=name --owner=0 --group=0 --numeric-owner --mtime=@1797948000)
@@ -41,8 +40,11 @@ for n in libnl-3-dev libnl-route-3-dev libnl-xfrm-3-dev; do
  dep "$n.deb" "$ubuntu/libn/libnl3/${n}_3.7.0-0.3build1.1_amd64.deb"
 done
 dep python3-ply.deb "$ubuntu/p/ply/python3-ply_3.11-6_all.deb"
-for n in libvppinfra-dev vpp-dev;do
- dep "$n.deb" "$vyos/${n}_25.10.0-81~vyos20261212015742.0d4764383_amd64.deb"
+# The original public binary pool rotated this revision out. Never follow latest.
+for n in libvppinfra-dev vpp-dev; do
+  file="deps/$n.deb"
+  if [[ ! -e $file ]]; then cp "$repo/r16/headers/$n.deb" "$file"; fi
+  grep -F "  ./$file" "$repo/kit/inputs.sha256" | sha256sum --strict -c -
 done
 dep upstream.tgz https://codeload.github.com/vyos/vyos-vpp-patches/tar.gz/a55bba33f
 # The branch archive has to match a7cd1df3480f9776a09df773550b4c499f49d3d8 byte for byte.
