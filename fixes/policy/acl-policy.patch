@@ -1,0 +1,337 @@
+--- a/src/plugins/acl/acl.c
++++ b/src/plugins/acl/acl.c
+@@ -41,6 +41,7 @@
+ #include "public_inlines.h"
+ 
+ acl_main_t acl_main;
++#include "policy.h"
+ 
+ #define REPLY_MSG_ID_BASE am->msg_id_base
+ #include <vlibapi/api_helper_macros.h>
+@@ -403,6 +404,7 @@
+       if (a->rules)
+ 	vec_free (a->rules);
+     }
++  acl_policy_clear (*acl_list_index);
+   a->rules = acl_new_rules;
+   memcpy (a->tag, tag, tag_len + 1);
+   if (am->trace_acl > 255)
+@@ -448,6 +450,7 @@
+   if (acl_is_used_by (acl_list_index, am->lc_index_vec_by_acl))
+     return VNET_API_ERROR_ACL_IN_USE_BY_LOOKUP_CONTEXT;
+ 
++  acl_policy_clear (acl_list_index);
+   /* now we can delete the ACL itself */
+   a = pool_elt_at_index (am->acls, acl_list_index);
+   if (a->rules)
+--- a/src/plugins/acl/dataplane_node.c
++++ b/src/plugins/acl/dataplane_node.c
+@@ -32,6 +32,8 @@
+ #include <vppinfra/bihash_40_8.h>
+ #include <vppinfra/bihash_template.h>
+ 
++u16 acl_policy_match (vlib_main_t *, vlib_buffer_t *, u32, u32, u32, u8);
++
+ typedef struct
+ {
+   u32 next_index;
+@@ -382,6 +384,7 @@
+       u32 match_acl_in_index = ~0;
+       u32 match_acl_pos = ~0;
+       u32 match_rule_index = ~0;
++      u16 response = 0;
+ 
+       next[0] = 0;		/* drop by default */
+ 
+@@ -498,7 +501,10 @@
+ 						  saved_matched_ace_index);
+ 		}
+ 
+-	      b[0]->error = error_node->errors[action];
++	      if (!is_l2_path && is_input && !is_ip6 && is_match)
++                response = acl_policy_match (vm, b[0], sw_if_index[0],
++                                             match_acl_in_index, match_rule_index, action);
++              b[0]->error = error_node->errors[action];
+ 
+ 	      if (1 == action)
+ 		pkts_acl_permit++;
+@@ -556,7 +562,7 @@
+ 	    /* speculatively get the next0 */
+ 	    vnet_feature_next_u16 (&next[0], b[0]);
+ 	    /* if the action is not deny - then use that next */
+-	    next[0] = action ? next[0] : 0;
++	    next[0] = action ? next[0] : response;
+ 	  }
+ 
+ 	  if (node_trace_on)	// PREDICT_FALSE (node->flags & VLIB_NODE_FLAG_TRACE))
+@@ -912,10 +918,12 @@
+   .type = VLIB_NODE_TYPE_INTERNAL,
+   .n_errors = ARRAY_LEN (acl_fa_error_strings),
+   .error_strings = acl_fa_error_strings,
+-  .n_next_nodes = ACL_FA_N_NEXT,
++  .n_next_nodes = 3,
+   .next_nodes =
+   {
+     [ACL_FA_ERROR_DROP] = "error-drop",
++    [1] = "tcp4-reset",
++    [2] = "ip4-icmp-error",
+   }
+ };
+ 
+--- /dev/null
++++ b/src/plugins/acl/policy.h
+@@ -0,0 +1,254 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++/* Optional IPv4 ingress responses and match events. Workers never perform I/O. */
++#include <vnet/ip/icmp4.h>
++#include <vnet/tcp/tcp_packet.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <stdio.h>
++
++typedef struct {
++  u32 id;
++  u8 reject, log;
++} acl_policy_t;
++
++typedef struct {
++  u32 acl, rule, iface;
++  u8 tag[64];
++  ip4_address_t src, dst;
++  u16 sport, dport;
++  u8 proto, action, response;
++} acl_event_t;
++
++#define ACL_EVENT_CAP 256
++typedef struct {
++  CLIB_CACHE_LINE_ALIGN_MARK (align);
++  acl_event_t ring[ACL_EVENT_CAP];
++  u32 head, tail, responses, logs;
++  f64 start;
++  u64 suppressed, lost, queued, resets, errors, sent;
++} acl_event_queue_t;
++
++static acl_policy_t **acl_policy;
++static acl_event_queue_t *acl_queues;
++
++static void
++acl_policy_clear (u32 index)
++{
++  if (index < vec_len (acl_policy))
++    vec_free (acl_policy[index]);
++}
++
++static clib_error_t *
++acl_policy_set (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
++{
++  u32 index, pos, id, reject, log;
++  if (!unformat (input, "acl %u position %u id %u reject %u log %u",
++                 &index, &pos, &id, &reject, &log) ||
++      unformat_check_input (input) != UNFORMAT_END_OF_INPUT ||
++      index >= vec_len (acl_main.acls) || pool_is_free_index (acl_main.acls, index) ||
++      pos >= vec_len (acl_main.acls[index].rules) || reject > 1 || log > 1)
++    return clib_error_return (0, "invalid ACL policy");
++  acl_rule_t *rule = &acl_main.acls[index].rules[pos];
++  if (rule->is_ipv6 || (reject && rule->is_permit))
++    return clib_error_return (0, "requires IPv4 and reject requires deny");
++  if (!acl_queues)
++    vec_validate_aligned (acl_queues, vlib_get_n_threads () - 1, CLIB_CACHE_LINE_BYTES);
++  vec_validate (acl_policy, index);
++  vec_validate (acl_policy[index], pos);
++  acl_policy[index][pos] = (acl_policy_t){ id, reject, log };
++  vlib_cli_output (vm, "policy applied");
++  return 0;
++}
++
++VLIB_CLI_COMMAND (acl_policy_set_cmd, static) = {
++  .path = "set acl-plugin policy",
++  .short_help = "set acl-plugin policy acl N position N id N reject 0|1 log 0|1",
++  .function = acl_policy_set,
++};
++
++static clib_error_t *
++acl_policy_show (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
++{
++  acl_event_queue_t *q;
++  acl_policy_t **set, *p;
++  vec_foreach (set, acl_policy)
++    vec_foreach (p, *set)
++      if (p->log || p->reject)
++        vlib_cli_output (vm, "acl %u position %u id %u reject %u log %u",
++                         (u32)(set - acl_policy), (u32)(p - *set), p->id, p->reject, p->log);
++  vec_foreach (q, acl_queues)
++    vlib_cli_output (vm, "thread %u tcp-reset %llu icmp %llu suppressed %llu queued %llu sent %llu lost %llu",
++                     (u32)(q - acl_queues), q->resets, q->errors, q->suppressed,
++                     q->queued, q->sent, q->lost);
++  return 0;
++}
++
++VLIB_CLI_COMMAND (acl_policy_show_cmd, static) = {
++  .path = "show acl-plugin policy",
++  .short_help = "show acl-plugin policy",
++  .function = acl_policy_show,
++};
++
++/* Respond only to unicast, directly connected clients. Never reply to
++ * fragments, resets, damaged segments or unsupported header layouts. */
++static u16
++acl_response (vlib_main_t *vm, vlib_buffer_t *b, ip4_header_t *ip, u32 iface,
++              acl_event_queue_t *q)
++{
++  u16 len = clib_net_to_host_u16 (ip->length);
++  if (b->current_data < 28 - (int)VLIB_BUFFER_PRE_DATA_SIZE ||
++      ip->ip_version_and_header_length != 0x45 || ip4_is_fragment (ip) ||
++      (b->flags & VLIB_BUFFER_NEXT_PRESENT) || len > b->current_length ||
++      len < 28 || !ip4_header_checksum_is_valid (ip) ||
++      (ip->protocol != IP_PROTOCOL_TCP && ip->protocol != IP_PROTOCOL_UDP))
++    return 0;
++  ip_interface_address_t *ia = 0;
++  ip4_address_t *local = ip4_interface_first_address (&ip4_main, iface, &ia);
++  if (!local || !ia || ia->address_length > 30 || !ia->address_length)
++    return 0;
++  u32 mask = ip4_main.fib_masks[ia->address_length];
++  u32 src = ip->src_address.as_u32, dst = ip->dst_address.as_u32;
++  u8 a = ip->src_address.as_u8[0], d = ip->dst_address.as_u8[0];
++  if (!a || !d || a >= 224 || d >= 224 || a == 127 || d == 127 ||
++      ((src ^ local->as_u32) & mask) || src == local->as_u32 ||
++      !(src & ~mask) || (src | mask) == ~0u ||
++      (!((dst ^ src) & mask) && (!(dst & ~mask) || (dst | mask) == ~0u)))
++    return 0;
++  if (q->responses >= 100)
++    return 0;
++  if (ip->protocol == IP_PROTOCOL_TCP)
++    {
++      tcp_header_t *th = (void *)(ip + 1);
++      if (len < 40 || (th->flags & TCP_FLAG_RST))
++        return 0;
++      u16 hdr = (th->data_offset_and_reserved >> 4) * 4;
++      if (hdr < 20 || hdr + 20 > len || ip4_tcp_udp_compute_checksum (vm, b, ip))
++        return 0;
++      vnet_buffer (b)->tcp.hdr_offset = 20;
++      vnet_buffer (b)->tcp.data_len = len - 20 - hdr;
++      q->responses++;
++      q->resets++;
++      return 1;
++    }
++  udp_header_t *uh = (void *)(ip + 1);
++  if (clib_net_to_host_u16 (uh->length) != len - 20 ||
++      (uh->checksum && ip4_tcp_udp_compute_checksum (vm, b, ip)))
++    return 0;
++  b->current_length = len;
++  icmp4_error_set_vnet_buffer (b, ICMP4_destination_unreachable,
++                               ICMP4_destination_unreachable_port_unreachable, 0);
++  q->responses++;
++  q->errors++;
++  return 2;
++}
++
++u16 acl_policy_match (vlib_main_t *, vlib_buffer_t *, u32, u32, u32, u8);
++
++u16
++acl_policy_match (vlib_main_t *vm, vlib_buffer_t *b, u32 iface, u32 acl,
++                  u32 position, u8 action)
++{
++  if (acl >= vec_len (acl_policy) || position >= vec_len (acl_policy[acl]) ||
++      vm->thread_index >= vec_len (acl_queues) || b->current_length < 20)
++    return 0;
++  acl_policy_t p = acl_policy[acl][position];
++  if (!p.log && !p.reject)
++    return 0;
++  acl_event_queue_t *q = &acl_queues[vm->thread_index];
++  f64 now = vlib_time_now (vm);
++  if (now - q->start >= 1.0)
++    {
++      q->start = now;
++      q->responses = q->logs = 0;
++    }
++  ip4_header_t *ip = vlib_buffer_get_current (b);
++  u16 response = 0;
++  if (p.reject && !action)
++    {
++      response = acl_response (vm, b, ip, iface, q);
++      if (!response)
++        q->suppressed++;
++    }
++  if (!p.log)
++    return response;
++  u32 head = __atomic_load_n (&q->head, __ATOMIC_RELAXED);
++  if (q->logs >= 100 || head - __atomic_load_n (&q->tail, __ATOMIC_ACQUIRE) >= ACL_EVENT_CAP)
++    {
++      q->lost++;
++      return response;
++    }
++  acl_event_t e = { .acl = acl, .rule = p.id, .iface = iface,
++                    .src = ip->src_address, .dst = ip->dst_address,
++                    .proto = ip->protocol, .action = action, .response = response };
++  /* Capture the label before the ACL index can be reused. */
++  for (u32 i = 0; i < sizeof (e.tag) - 1; i++)
++    {
++      u8 c = acl_main.acls[acl].tag[i];
++      if (!c)
++        break;
++      e.tag[i] = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++                   (c >= '0' && c <= '9') || c == '-' || c == '_' ? c : '_';
++    }
++  if (ip->ip_version_and_header_length == 0x45 && !ip4_is_fragment (ip) &&
++      (ip->protocol == IP_PROTOCOL_TCP || ip->protocol == IP_PROTOCOL_UDP) &&
++      b->current_length >= 24 && clib_net_to_host_u16 (ip->length) >= 24)
++    {
++      u16 ports[2];
++      clib_memcpy_fast (ports, ip + 1, sizeof ports);
++      e.sport = clib_net_to_host_u16 (ports[0]);
++      e.dport = clib_net_to_host_u16 (ports[1]);
++    }
++  q->ring[head % ACL_EVENT_CAP] = e;
++  q->logs++;
++  q->queued++;
++  __atomic_store_n (&q->head, head + 1, __ATOMIC_RELEASE);
++  return response;
++}
++
++static uword
++acl_event_process (vlib_main_t *vm, vlib_node_runtime_t *rt, vlib_frame_t *frame)
++{
++  int fd = -1;
++  struct sockaddr_un dst = { .sun_family = AF_UNIX, .sun_path = "/dev/log" };
++  while (1)
++    {
++      vlib_process_suspend (vm, 0.1);
++      if (!acl_queues)
++        continue;
++      if (fd < 0)
++        fd = socket (AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
++      acl_event_queue_t *q;
++      vec_foreach (q, acl_queues)
++        {
++          u32 tail = __atomic_load_n (&q->tail, __ATOMIC_RELAXED);
++          u32 head = __atomic_load_n (&q->head, __ATOMIC_ACQUIRE);
++          while (tail != head)
++            {
++              acl_event_t e = q->ring[tail++ % ACL_EVENT_CAP];
++              char line[320];
++              const char *action = e.action == 2 ? "reflect" : e.action ? "permit" :
++                                   e.response == 1 ? "tcp-reset" :
++                                   e.response == 2 ? "icmp-unreachable" : "drop";
++              u8 *s = e.src.as_u8, *d = e.dst.as_u8;
++              int n = snprintf (line, sizeof line,
++                "<30>vpp-acl: acl=%u tag=%s rule=%u rx=%u action=%s proto=%u src=%u.%u.%u.%u:%u dst=%u.%u.%u.%u:%u",
++                e.acl, e.tag, e.rule, e.iface, action, e.proto,
++                s[0], s[1], s[2], s[3], e.sport, d[0], d[1], d[2], d[3], e.dport);
++              if (fd >= 0 && n > 0 && (size_t)n < sizeof line &&
++                  sendto (fd, line, n, MSG_DONTWAIT | MSG_NOSIGNAL,
++                          (struct sockaddr *)&dst, sizeof dst) == n)
++                q->sent++;
++              else
++                q->lost++;
++            }
++          __atomic_store_n (&q->tail, tail, __ATOMIC_RELEASE);
++        }
++    }
++  return 0;
++}
++
++VLIB_REGISTER_NODE (acl_event_process_node, static) = {
++  .function = acl_event_process,
++  .type = VLIB_NODE_TYPE_PROCESS,
++  .name = "acl-policy-events",
++};
